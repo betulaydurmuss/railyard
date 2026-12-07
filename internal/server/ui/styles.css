@@ -405,6 +405,32 @@ button { font: inherit; }
 .graph .run-hit { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
 .graph g.journey:hover .run { stroke-width: 4; opacity: 1; }
 
+/* ---------- tables ---------- */
+.table-wrap { overflow-x: auto; }
+table.plain { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.plain th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); padding: 8px 12px; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+table.plain td { padding: 8px 12px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+table.plain td.num, table.plain th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.plain code, .mono { font: 12.5px var(--mono); }
+table.plain tr[data-href] { cursor: pointer; }
+table.plain tr[data-href]:hover td { background: #fff7cc; }
+.muted { color: var(--ink-3); }
+.nowrap { white-space: nowrap; }
+
+/* ---------- figures ---------- */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0; }
+.figure { padding: 12px 16px; border-right: 1px solid var(--rule); }
+.figure:last-child { border-right: 0; }
+.figure small { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); }
+.figure b { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.figure em { font-style: normal; font-size: 12px; color: var(--ink-2); display: block; }
+
+/* ---------- timetable ---------- */
+.timetable { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.timetable span { background: var(--tile); border-radius: 3px; padding: 6px 8px; font: 700 15px var(--sans); font-variant-numeric: tabular-nums; text-align: center; }
+.timetable span small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
+.timetable span:first-child { background: var(--yellow); }
+
 /* ---------- misc ---------- */
 .tip {
   position: fixed;

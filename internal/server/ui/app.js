@@ -12,6 +12,7 @@
     board: { render: boardPage, live: true },
     status: { render: statusPage, live: true },
     graph: { render: graphPage, live: false },
+    line: { render: linePage, live: true },
   };
 
   const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
@@ -387,6 +388,60 @@
           g.dataset.tip = `<b>${esc(lineName(r.line))} ${esc(r.trip.split("-").pop())}</b>${esc(r.status)} · ${Y.hhmmss(first.from)} to ${Y.hhmmss(last.to)}`;
           g.addEventListener("click", () => { location.hash = "#/trip/" + encodeURIComponent(r.trip); });
         });
+      },
+    };
+  }
+
+  /* ---------- line page ---------- */
+  async function linePage(id) {
+    const d = await api("/api/lines/" + encodeURIComponent(id));
+    const l = d.line, s = d.stats;
+    const ro = state.meta && state.meta.read_only;
+    const lv = LEVEL[l.level] || "halt";
+    const actions = `<div class="actions">` +
+      `<button type="button" class="btn go" id="dispatch"${ro ? " disabled" : ""}>Dispatch now</button>` +
+      (l.paused ? `<button type="button" class="btn" id="resume"${ro ? " disabled" : ""}>Resume line</button>`
+        : `<button type="button" class="btn stop" id="pause"${ro ? " disabled" : ""}>Suspend line</button>`) + `</div>`;
+    const figures = `<div class="figures">
+      <div class="figure"><small>Service</small><b>${sign(lv, cap(l.level))}</b><em>${esc(Y.departs(l))}${l.overlap === "queue" ? ", queues" : ""}</em></div>
+      <div class="figure"><small>Arrived</small><b>${s.ok + s.failed ? pct(s.rate) : "-"}</b><em>${s.ok} of ${s.ok + s.failed} trips</em></div>
+      <div class="figure"><small>Typical journey</small><b>${dur(s.p50)}</b><em>95% within ${dur(s.p95)}</em></div>
+      <div class="figure"><small>Late departure</small><b>${dur(s.avg_delay)}</b><em>average behind timetable</em></div>
+      <div class="figure"><small>Streak</small><b>${s.streak}</b><em>${s.streak_of === "failed" ? "failed in a row" : "arrived in a row"}</em></div>
+    </div>`;
+    const stats = {};
+    (s.stations || []).forEach((x) => { stats[x.station] = x; });
+    const stRows = l.stations.map((st) => {
+      const x = stats[st.id] || {};
+      return `<tr><td><b>${esc(st.name)}</b><br><code class="muted">${esc(Y.clip(st.command, 54))}</code></td>` +
+        `<td class="muted">${esc((st.after || []).map((a) => stationName(id, a)).join(", ") || "start")}</td>` +
+        `<td class="num">${esc(st.timeout)}</td><td class="num">${st.retries}${st.allow_failure ? `<br><small class="muted">may fail</small>` : ""}</td>` +
+        `<td class="num">${x.runs ? dur(x.mean) : "-"}</td><td class="num">${x.runs ? dur(x.p95) : "-"}</td>` +
+        `<td class="num">${x.failures || 0}${x.retries ? `<br><small class="muted">${x.retries} retries</small>` : ""}</td></tr>`;
+    }).join("");
+    const tt = d.upcoming.length ? `<div class="timetable">${d.upcoming.map((t) => `<span>${Y.hhmm(t)}<small>${new Date(t).toDateString() === new Date().toDateString() ? "today" : new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}</small></span>`).join("")}</div>`
+      : `<p class="muted">${l.follows && l.follows.length ? "Departs when " + l.follows.map(lineName).join(" or ") + " arrives." : "No timetable: departs only by hand."}</p>`;
+    const follow = d.followers.length ? `<p class="muted">On arrival, connections depart for ${d.followers.map((f) => bullet(f)).join(" ")}</p>` : "";
+    const trips = d.trips.map((t) => `<tr data-href="#/trip/${encodeURIComponent(t.id)}"><td><b>#${t.number}</b></td><td class="nowrap">${Y.hhmm(t.due)} <span class="muted">${esc(ago(t.due))}</span></td>` +
+      `<td>${esc(trigger(t.trigger))}</td><td>${sign(t.status === "ok" && t.retried ? "minor" : t.status, t.status === "ok" && t.retried ? "ok, retried" : t.status)}${t.failed ? ` <span class="muted">at ${esc(t.failed.map((x) => stationName(id, x)).join(", "))}</span>` : ""}</td>` +
+      `<td class="num">${t.status === "skipped" ? "" : dur(t.took)}</td><td class="num">${t.delay > 1e9 ? dur(t.delay) : ""}</td></tr>`).join("");
+    const html = `<div class="heading"><h1>${bullet(id, true)}</h1><p>${esc(l.stations.length)} stations${l.in_service ? `, trip #${l.in_service.number} in service` : ""}${l.queued ? `, ${l.queued} queued` : ""}</p><span class="spacer"></span>${actions}</div>` +
+      `<section class="panel">${figures}</section>` +
+      `<section class="panel spaced"><h2>Line diagram${l.in_service ? ` <span class="sign running">trip #${l.in_service.number} in service</span>` : ""}</h2><div class="panel-body map-wrap">${Y.stripMap(l, l.in_service)}</div></section>` +
+      `<div class="grid grid-2 spaced"><section class="panel"><h2>Stations</h2><div class="table-wrap"><table class="plain"><thead><tr><th>Station</th><th>Waits for</th><th class="num">Timeout</th><th class="num">Retries</th><th class="num">Mean</th><th class="num">95%</th><th class="num">Failed</th></tr></thead><tbody>${stRows}</tbody></table></div></section>` +
+      `<section class="panel"><h2>Timetable</h2><div class="panel-body">${tt}${follow}</div></section></div>` +
+      `<section class="panel spaced"><div class="panel-head">Recent trips<span class="spacer"></span>${Y.ticks(d.trips.slice(0, 40), true)}</div><div class="table-wrap"><table class="plain"><thead><tr><th>Trip</th><th>Due</th><th>Departed by</th><th>Status</th><th class="num">Took</th><th class="num">Late</th></tr></thead><tbody>${trips || `<tr><td colspan="6" class="muted">No trips yet.</td></tr>`}</tbody></table></div></section>`;
+    return {
+      html,
+      after() {
+        const b = (sel, fn) => { const n = $(sel); if (n) n.addEventListener("click", fn); };
+        b("#dispatch", () => act(`/api/lines/${encodeURIComponent(id)}/dispatch`, (r) => {
+          if (r.status === "queued") toast("Departure queued behind the trip in service");
+          else if (r.status === "skipped") toast("Did not run: a trip is already in service", true);
+          else { toast(`Trip #${r.number} dispatched`); location.hash = "#/trip/" + encodeURIComponent(r.id); }
+        }));
+        b("#pause", () => act(`/api/lines/${encodeURIComponent(id)}/pause`, () => toast("Line suspended")));
+        b("#resume", () => act(`/api/lines/${encodeURIComponent(id)}/resume`, () => toast("Line resumed")));
       },
     };
   }

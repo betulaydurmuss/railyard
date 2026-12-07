@@ -188,6 +188,37 @@
     </div>`;
   }
 
+  /* ---------- a line's strip diagram ---------- */
+
+  function stripMap(line, trip) {
+    const states = {};
+    if (trip) trip.stops.forEach((s) => { states[s.station] = s.status; });
+    const lanes = Math.max(1, ...line.stations.map((s) => s.lane + 1));
+    const depth = Math.max(0, ...line.stations.map((s) => s.depth));
+    const col = Math.max(170, Math.min(240, 1100 / (depth + 1)));
+    const laneH = 74;
+    const w = 80 + depth * col + 140;
+    const h = 60 + (lanes - 1) * laneH + 64;
+    const pos = {};
+    line.stations.forEach((s) => { pos[s.id] = [60 + s.depth * col, 40 + s.lane * laneH]; });
+    const parts = [];
+    const color = esc(line.color);
+    line.stations.forEach((s) => (s.after || []).forEach((a) => {
+      parts.push(`<path class="track" stroke="${color}" d="${track(pos[a], pos[s.id])}" />`);
+    }));
+    line.stations.filter((s) => !(s.after || []).length).forEach((s) => {
+      parts.push(`<path class="track" stroke="${color}" d="${track([20, 40], pos[s.id])}" />`);
+    });
+    line.stations.forEach((s) => {
+      const [x, y] = pos[s.id];
+      const st = states[s.id] || "";
+      parts.push(`<g class="stop st-${st}"><circle cx="${x}" cy="${y}" r="13" />` +
+        `<text x="${x}" y="${y + 36}" text-anchor="middle">${esc(s.name)}</text>` +
+        `<text class="cmd" x="${x}" y="${y + 52}" text-anchor="middle">${esc(clip(s.command, 26))}</text></g>`);
+    });
+    return `<svg class="strip-map" viewBox="0 0 ${w} ${h}" role="img" aria-label="Line diagram">${parts.join("")}</svg>`;
+  }
+
   /* ---------- train graph ---------- */
 
   // trainGraph draws time across and stations down: each trip is a line
@@ -256,5 +287,5 @@
     return `<span class="ticks${big ? " big" : ""}">${cells.join("")}</span>`;
   }
 
-  window.Yard = { esc, dur, hhmm, hhmmss, light, departs, networkMap, mapKey, trainGraph, ticks, clip };
+  window.Yard = { esc, dur, hhmm, hhmmss, light, departs, networkMap, mapKey, stripMap, trainGraph, ticks, clip };
 })();
