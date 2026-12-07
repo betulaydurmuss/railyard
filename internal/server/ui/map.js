@@ -168,8 +168,8 @@
         if (state === "running" || state === "retrying") {
           const no = l.in_service ? l.in_service.number : "";
           const fill = state === "retrying" ? "#e08a00" : color;
-          parts.push(`<g class="train"><rect x="${x - 21}" y="${y - (lane ? -12 : 40)}" width="42" height="17" rx="8.5" fill="${fill}" />` +
-            `<text x="${x}" y="${y - (lane ? -24 : 28)}" text-anchor="middle">${state === "retrying" ? "RETRY" : "#" + esc(no)}</text></g>`);
+          parts.push(`<g class="train"><rect x="${x - 21}" y="${lane ? y - 33 : y + 13}" width="42" height="17" rx="8.5" fill="${fill}" />` +
+            `<text x="${x}" y="${lane ? y - 21 : y + 25}" text-anchor="middle">${state === "retrying" ? "RETRY" : "#" + esc(no)}</text></g>`);
         }
       });
       parts.push(`</g>`);
