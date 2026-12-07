@@ -126,12 +126,13 @@ type stationAcc struct {
 
 // level reads the newest Window trips. Severe: the latest finished trip
 // failed after an earlier one also failed, or fewer than half got through.
-// Minor: any failure, retry or skipped departure in the window.
+// Minor: any failure or skipped departure in the window, or retries on a
+// quarter of the trips. A single retry is a hiccup, not a delay.
 func level(trips []*Trip) string {
 	if len(trips) > Window {
 		trips = trips[:Window]
 	}
-	var ran, ok, failed, bumpy int
+	var ran, ok, failed, bumpy, retried int
 	lastFailed, prevFailed := false, false
 	for _, t := range trips {
 		switch t.Status {
@@ -148,7 +149,7 @@ func level(trips []*Trip) string {
 				failed++
 			}
 			if t.Retried() {
-				bumpy++
+				retried++
 			}
 		case Skipped, Cancelled:
 			bumpy++
@@ -159,7 +160,7 @@ func level(trips []*Trip) string {
 		return NoService
 	case lastFailed && prevFailed, ran >= 4 && ok*2 < ran:
 		return SevereDelays
-	case failed > 0 || bumpy > 0:
+	case failed > 0 || bumpy > 0 || retried*4 >= max(ran, 4):
 		return MinorDelays
 	default:
 		return GoodService
