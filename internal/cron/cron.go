@@ -128,8 +128,8 @@ func parseField(src string, f field) (uint64, error) {
 			step = n
 		}
 		lo, hi := f.min, f.max
-		switch {
-		case rng == "*" || rng == "?":
+		switch rng {
+		case "*", "?":
 			if f.name == "day of week" {
 				hi = 6
 			}
@@ -152,7 +152,7 @@ func parseField(src string, f field) (uint64, error) {
 			}
 		}
 		for v := lo; v <= hi; v += step {
-			bits |= 1 << uint(v) //nolint:gosec // v is within 0..59
+			bits |= 1 << v
 		}
 	}
 	return bits, nil
@@ -178,11 +178,11 @@ var daysIn = [13]int{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 // possible reports whether some chosen month has some chosen day.
 func possible(dom, month uint64) bool {
 	for m := 1; m <= 12; m++ {
-		if month&(1<<uint(m)) == 0 {
+		if month&(1<<m) == 0 {
 			continue
 		}
 		for d := 1; d <= daysIn[m]; d++ {
-			if dom&(1<<uint(d)) != 0 {
+			if dom&(1<<d) != 0 {
 				return true
 			}
 		}
@@ -205,8 +205,8 @@ func (s *Spec) String() string { return s.expr }
 func (s *Spec) Location() *time.Location { return s.loc }
 
 func (s *Spec) dayMatches(t time.Time) bool {
-	d := s.dom&(1<<uint(t.Day())) != 0
-	w := s.dow&(1<<uint(t.Weekday())) != 0
+	d := s.dom&(1<<t.Day()) != 0
+	w := s.dow&(1<<t.Weekday()) != 0
 	switch {
 	case s.domStar && s.dowStar:
 		return true
@@ -226,7 +226,7 @@ func (s *Spec) Next(after time.Time) time.Time {
 	t := after.In(s.loc).Truncate(time.Minute).Add(time.Minute)
 	limit := t.AddDate(5, 0, 0)
 	for t.Before(limit) {
-		if s.month&(1<<uint(t.Month())) == 0 {
+		if s.month&(1<<t.Month()) == 0 {
 			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, s.loc)
 			continue
 		}
@@ -234,7 +234,7 @@ func (s *Spec) Next(after time.Time) time.Time {
 			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, s.loc)
 			continue
 		}
-		if s.hour&(1<<uint(t.Hour())) == 0 {
+		if s.hour&(1<<t.Hour()) == 0 {
 			next := time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, s.loc)
 			if !next.After(t) { // the clock fell back onto the same hour
 				next = t.Add(time.Hour).Truncate(time.Hour)
@@ -242,7 +242,7 @@ func (s *Spec) Next(after time.Time) time.Time {
 			t = next
 			continue
 		}
-		if s.minute&(1<<uint(t.Minute())) == 0 {
+		if s.minute&(1<<t.Minute()) == 0 {
 			t = t.Add(time.Minute)
 			continue
 		}

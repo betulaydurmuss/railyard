@@ -192,7 +192,7 @@ func lookup(station string) profile {
 		return p
 	}
 	h := fnv.New32a()
-	h.Write([]byte(station))
+	_, _ = h.Write([]byte(station))
 	return profile{mean: time.Duration(2+h.Sum32()%10) * time.Second, fail: 0.03, log: []string{"working"}}
 }
 

@@ -165,7 +165,7 @@ func Open(dir string, keep int) (*Store, error) {
 		return nil, err
 	default:
 		err = s.read(f)
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", s.path, err)
 		}
@@ -202,7 +202,7 @@ func (s *Store) read(r io.Reader) error {
 // appending.
 func (s *Store) rewrite() error {
 	tmp := s.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // path built from the data directory
 	if err != nil {
 		return err
 	}
@@ -210,12 +210,12 @@ func (s *Store) rewrite() error {
 	enc := json.NewEncoder(w)
 	for _, t := range s.sorted() {
 		if err := enc.Encode(t); err != nil {
-			f.Close()
+			_ = f.Close()
 			return err
 		}
 	}
 	if err := w.Flush(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -241,7 +241,8 @@ func (s *Store) add(t *Trip) {
 	if old := s.byID[t.ID]; old != nil {
 		return
 	}
-	ts := append(s.trips[t.Line], t)
+	s.trips[t.Line] = append(s.trips[t.Line], t)
+	ts := s.trips[t.Line]
 	if len(ts) > s.keep {
 		for _, gone := range ts[:len(ts)-s.keep] {
 			delete(s.byID, gone.ID)

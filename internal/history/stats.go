@@ -137,9 +137,10 @@ func level(trips []*Trip) string {
 	for _, t := range trips {
 		switch t.Status {
 		case OK, Failed:
-			if ran == 0 {
+			switch ran {
+			case 0:
 				lastFailed = t.Status == Failed
-			} else if ran == 1 {
+			case 1:
 				prevFailed = t.Status == Failed
 			}
 			ran++

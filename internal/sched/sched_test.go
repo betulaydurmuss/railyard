@@ -2,6 +2,7 @@ package sched
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -218,7 +219,7 @@ func TestCancel(t *testing.T) {
 	if got.Status != history.Cancelled || got.Note != "cancelled by hand" {
 		t.Fatalf("%+v", got)
 	}
-	if err := s.Cancel(tr.ID); err != ErrNoTrip {
+	if err := s.Cancel(tr.ID); !errors.Is(err, ErrNoTrip) {
 		t.Fatalf("second cancel: %v", err)
 	}
 	if out, ok := s.Output(tr.ID, "s"); !ok || out != "s attempt 1\n" {
@@ -249,7 +250,7 @@ func TestSchedule(t *testing.T) {
 	if err := s.Pause("slow", false); err != nil || s.Paused("slow") {
 		t.Fatal("resume")
 	}
-	if err := s.Pause("nope", true); err != ErrNoLine {
+	if err := s.Pause("nope", true); !errors.Is(err, ErrNoLine) {
 		t.Fatal(err)
 	}
 }
@@ -258,11 +259,11 @@ func TestDispatchErrors(t *testing.T) {
 	n := network(t, fmt.Sprintf(single, "skip"))
 	h, _ := history.Open("", 0)
 	s := New(Options{Network: n, Runner: &fake{}, History: h})
-	if _, err := s.Dispatch("a"); err != ErrNotRunning {
+	if _, err := s.Dispatch("a"); !errors.Is(err, ErrNotRunning) {
 		t.Fatal(err)
 	}
 	s2, _ := start(t, n, &fake{})
-	if _, err := s2.Dispatch("zzz"); err != ErrNoLine {
+	if _, err := s2.Dispatch("zzz"); !errors.Is(err, ErrNoLine) {
 		t.Fatal(err)
 	}
 }
