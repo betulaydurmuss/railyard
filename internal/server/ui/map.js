@@ -188,6 +188,64 @@
     </div>`;
   }
 
+  /* ---------- train graph ---------- */
+
+  // trainGraph draws time across and stations down: each trip is a line
+  // falling through the stations it visited, the way railway planners
+  // draw a timetable.
+  function trainGraph(tl, lines, width) {
+    const from = new Date(tl.from).getTime(), to = new Date(tl.to).getTime();
+    const left = 190, right = 20, rowH = 20, groupGap = 18, top = 30;
+    const rows = {};
+    let y = top;
+    const bands = [];
+    lines.forEach((l) => {
+      const first = y;
+      l.stations.forEach((s, k) => {
+        rows[l.id + "/" + s.id] = y + rowH / 2;
+        bands.push(`<rect class="row-band" x="${left}" y="${y + 1}" width="${width - left - right}" height="${rowH - 2}" opacity="${k % 2 ? 0.55 : 1}" />` +
+          `<text class="row-label" x="${left - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(clip(s.name, 18))}</text>`);
+        y += rowH;
+      });
+      bands.push(`<rect x="0" y="${first}" width="64" height="${y - first}" fill="${esc(l.color)}" />` +
+        `<text class="line-label${light(l.color) ? " dark" : ""}" x="8" y="${first + 15}"${light(l.color) ? ' fill="#151515"' : ""}>${esc(clip(l.name, 9))}</text>`);
+      y += groupGap;
+    });
+    const height = y + 10;
+    const X = (t) => left + (new Date(t).getTime() - from) / (to - from) * (width - left - right);
+    const grid = [];
+    const span = to - from;
+    const step = span <= 3 * 3600e3 ? 15 * 60e3 : span <= 8 * 3600e3 ? 30 * 60e3 : span <= 26 * 3600e3 ? 2 * 3600e3 : 12 * 3600e3;
+    for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
+      const x = X(t);
+      grid.push(`<line class="hour" x1="${x}" y1="${top - 6}" x2="${x}" y2="${height - 10}" /><text class="hour-label" x="${x}" y="${top - 12}" text-anchor="middle">${hhmm(t)}</text>`);
+    }
+    const colors = {};
+    lines.forEach((l) => { colors[l.id] = l.color; });
+    const runs = [];
+    tl.runs.forEach((r) => {
+      if (!colors[r.line]) return;
+      const pts = [];
+      const dwells = [];
+      const marks = [];
+      r.stops.slice().sort((a, b) => new Date(a.from) - new Date(b.from)).forEach((s) => {
+        const yy = rows[r.line + "/" + s.station];
+        if (yy == null) return;
+        const x1 = X(s.from), x2 = Math.max(X(s.to), x1 + 1);
+        pts.push(`${x1.toFixed(1)},${yy}`, `${x2.toFixed(1)},${yy}`);
+        dwells.push(`<line class="dwell" x1="${x1.toFixed(1)}" y1="${yy}" x2="${x2.toFixed(1)}" y2="${yy}" stroke="${esc(colors[r.line])}" />`);
+        if (s.status === "failed") marks.push(`<circle class="fail-mark" cx="${x2.toFixed(1)}" cy="${yy}" r="4" />`);
+      });
+      if (!pts.length) return;
+      const poly = pts.join(" ");
+      runs.push(`<g class="journey" data-trip="${esc(r.trip)}"><polyline class="run ${esc(r.status)}" stroke="${esc(colors[r.line])}" points="${poly}" />` +
+        dwells.join("") + marks.join("") + `<polyline class="run-hit" points="${poly}" /></g>`);
+    });
+    const nowX = X(to);
+    const now = `<line class="now" x1="${nowX}" y1="${top - 6}" x2="${nowX}" y2="${height - 10}" /><text class="now-label" x="${nowX - 4}" y="${height - 2}" text-anchor="end">now</text>`;
+    return `<svg class="graph" viewBox="0 0 ${width} ${height}" role="img" aria-label="Train graph">${bands.join("")}${grid.join("")}${runs.join("")}${now}</svg>`;
+  }
+
   /* ---------- tick strip ---------- */
 
   function ticks(trips, big) {
@@ -198,5 +256,5 @@
     return `<span class="ticks${big ? " big" : ""}">${cells.join("")}</span>`;
   }
 
-  window.Yard = { esc, dur, hhmm, hhmmss, light, departs, networkMap, mapKey, ticks, clip };
+  window.Yard = { esc, dur, hhmm, hhmmss, light, departs, networkMap, mapKey, trainGraph, ticks, clip };
 })();

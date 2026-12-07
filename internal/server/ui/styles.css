@@ -373,6 +373,38 @@ button { font: inherit; }
 .ticks.big { height: 28px; }
 .ticks.big i { width: 12px; }
 
+/* ---------- train graph ---------- */
+.graph-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.chip {
+  border: 2px solid var(--ink);
+  background: var(--panel);
+  border-radius: 999px;
+  padding: 3px 12px 3px 6px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.chip i { width: 12px; height: 12px; border-radius: 50%; }
+.chip.on { background: var(--ink); color: #fff; }
+.chip.plain { padding: 3px 12px; }
+.graph { display: block; width: 100%; height: auto; }
+.graph .row-band { fill: var(--tile); }
+.graph .row-label { font: 600 12px var(--sans); fill: var(--ink); }
+.graph .line-label { font: 700 12px var(--sans); fill: #fff; }
+.graph .hour { stroke: var(--rule); stroke-width: 1; }
+.graph .hour-label { font: 11px var(--mono); fill: var(--ink-3); }
+.graph .run { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; opacity: .9; }
+.graph .run.failed { stroke-dasharray: 5 3; }
+.graph .dwell { stroke-width: 5; stroke-linecap: butt; }
+.graph .fail-mark { fill: var(--severe); }
+.graph .now { stroke: var(--severe); stroke-width: 2; }
+.graph .now-label { font: 700 11px var(--sans); fill: var(--severe); }
+.graph .run-hit { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
+.graph g.journey:hover .run { stroke-width: 4; opacity: 1; }
+
 /* ---------- misc ---------- */
 .tip {
   position: fixed;

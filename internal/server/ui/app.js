@@ -11,6 +11,7 @@
     map: { render: mapPage, live: true },
     board: { render: boardPage, live: true },
     status: { render: statusPage, live: true },
+    graph: { render: graphPage, live: false },
   };
 
   const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
@@ -355,6 +356,41 @@
       `<div class="status-list">${list.join("")}</div>`;
     return { html };
   }
+  /* ---------- train graph page ---------- */
+  async function graphPage() {
+    const net = state.net;
+    if (!state.graphLines) state.graphLines = net.lines.filter((l) => !l.paused).map((l) => l.id);
+    const tl = await api("/api/timeline?hours=" + state.graphHours);
+    const shown = net.lines.filter((l) => state.graphLines.includes(l.id));
+    const chips = net.lines.map((l) => `<button type="button" class="chip${state.graphLines.includes(l.id) ? " on" : ""}" data-line="${esc(l.id)}"><i data-bg="${esc(l.color)}"></i>${esc(l.name)}</button>`).join("");
+    const hours = [1, 3, 6, 12, 24].map((h) => `<button type="button" class="chip plain${h === state.graphHours ? " on" : ""}" data-hours="${h}">${h} h</button>`).join("");
+    const width = Math.max(900, Math.min(1440, pageEl.clientWidth - 2));
+    const html = heading("Train graph", "Time runs across, stations run down. Every trip is a line falling through the stations it visited; a flat stretch is time spent at a station, a dashed line a trip that failed.") +
+      `<section class="panel"><div class="panel-head"><div class="graph-tools">${chips}</div><span class="spacer"></span><div class="graph-tools">${hours}</div></div>` +
+      `<div class="panel-body">${shown.length ? Y.trainGraph(tl, shown, width) : `<p class="muted">Pick a line.</p>`}</div></section>`;
+    return {
+      html,
+      after() {
+        pageEl.querySelectorAll(".chip[data-line]").forEach((b) => b.addEventListener("click", () => {
+          const id = b.dataset.line;
+          state.graphLines = state.graphLines.includes(id) ? state.graphLines.filter((x) => x !== id) : state.graphLines.concat(id);
+          render(true);
+        }));
+        pageEl.querySelectorAll(".chip[data-hours]").forEach((b) => b.addEventListener("click", () => {
+          state.graphHours = Number(b.dataset.hours);
+          render(true);
+        }));
+        pageEl.querySelectorAll(".graph .journey").forEach((g) => {
+          const r = tl.runs.find((x) => x.trip === g.dataset.trip);
+          if (!r) return;
+          const first = r.stops[0], last = r.stops[r.stops.length - 1];
+          g.dataset.tip = `<b>${esc(lineName(r.line))} ${esc(r.trip.split("-").pop())}</b>${esc(r.status)} · ${Y.hhmmss(first.from)} to ${Y.hhmmss(last.to)}`;
+          g.addEventListener("click", () => { location.hash = "#/trip/" + encodeURIComponent(r.trip); });
+        });
+      },
+    };
+  }
+
   /* ---------- tooltips ---------- */
   const tip = $("#tip");
   document.addEventListener("mouseover", (e) => {
