@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>railyard</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="fascia">
+  <a class="fascia-name" href="#/map">
+    <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" /><path d="M10 28V12h10a5 5 0 0 1 0 10H10m10 0 8 6" /></svg>
+    <span><b id="yard-name">railyard</b><small id="yard-sub">network</small></span>
+  </a>
+  <nav class="platforms" aria-label="Sections">
+    <a href="#/map" data-page="map"><i>1</i>Network map</a>
+    <a href="#/board" data-page="board"><i>2</i>Departures</a>
+    <a href="#/status" data-page="status"><i>3</i>Service status</a>
+    <a href="#/graph" data-page="graph"><i>4</i>Train graph</a>
+  </nav>
+  <div class="fascia-clock">
+    <span class="feed" id="feed" title="Live updates"><b></b><em>offline</em></span>
+    <time id="clock" class="clock">--:--<small>:--</small></time>
+  </div>
+</header>
+
+<div class="ticker" id="ticker" aria-live="polite"><span class="ticker-tag">Service update</span><span class="ticker-msg" id="ticker-msg">Connecting to the yard</span></div>
+
+<main id="page" class="page" tabindex="-1"></main>
+
+<footer class="footer">
+  <span id="foot-mode">-</span>
+  <span id="foot-tz">-</span>
+  <span id="foot-version">-</span>
+</footer>
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+
+<template id="tpl-error">
+  <div class="closed">
+    <div class="closed-sign"><b>Station closed</b><span class="closed-msg"></span></div>
+    <p>Check the server is running and the token is right, then reload.</p>
+  </div>
+</template>
+
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
