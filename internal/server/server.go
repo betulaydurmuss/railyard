@@ -26,6 +26,7 @@ type Meta struct {
 	Name     string    `json:"name"`
 	Config   string    `json:"config"`
 	Timezone string    `json:"timezone"`
+	ReadOnly bool      `json:"read_only"`
 }
 
 // Options configure New.
@@ -35,7 +36,9 @@ type Options struct {
 	Log     *slog.Logger
 	// Token, when set, must accompany every API request as a bearer token
 	// or a token query parameter.
-	Token     string
+	Token string
+	// ReadOnly refuses dispatch, cancel, pause and resume.
+	ReadOnly  bool
 	Meta      Meta
 	Heartbeat time.Duration
 	Now       func() time.Time
@@ -60,6 +63,7 @@ func New(opt Options) *Server {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
+	opt.Meta.ReadOnly = opt.ReadOnly
 	s := &Server{opt: opt, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -116,6 +120,10 @@ func (s *Server) guard(h http.HandlerFunc) http.Handler {
 
 func (s *Server) action(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.opt.ReadOnly {
+			writeError(w, http.StatusForbidden, "the panel is read-only")
+			return
+		}
 		if r.Header.Get(ActionHeader) == "" {
 			writeError(w, http.StatusForbidden, "missing "+ActionHeader+" header")
 			return
