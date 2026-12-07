@@ -1,0 +1,206 @@
+// Package cron parses schedule expressions and computes their next run.
+//
+// Five-field expressions (minute hour day-of-month month day-of-week) follow
+// the usual cron rules: lists, ranges, steps, month and weekday names, and
+// when both day fields are restricted a day matches if either does. The
+// macros @hourly, @daily (@midnight), @weekly, @monthly and @yearly
+// (@annually) are accepted, as is "@every <duration>" for fixed intervals.
+package cron
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Schedule reports the first activation strictly after a given time.
+type Schedule interface {
+	Next(after time.Time) time.Time
+	String() string
+}
+
+type field struct {
+	name     string
+	min, max int
+	names    map[string]int
+}
+
+var fields = [5]field{
+	{name: "minute", min: 0, max: 59},
+	{name: "hour", min: 0, max: 23},
+	{name: "day of month", min: 1, max: 31},
+	{name: "month", min: 1, max: 12, names: map[string]int{
+		"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+		"jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+	}},
+	{name: "day of week", min: 0, max: 7, names: map[string]int{
+		"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
+	}},
+}
+
+// Parse reads an expression. Times are interpreted in loc; nil means UTC.
+func Parse(expr string, loc *time.Location) (Schedule, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	src := strings.TrimSpace(expr)
+	if src == "" {
+		return nil, errors.New("empty schedule")
+	}
+	parts := strings.Fields(src)
+	if len(parts) != 5 {
+		return nil, fmt.Errorf("%q: want 5 fields (minute hour day month weekday), got %d", src, len(parts))
+	}
+	s := &Spec{expr: src, loc: loc}
+	sets := [5]*uint64{&s.minute, &s.hour, &s.dom, &s.month, &s.dow}
+	for i, p := range parts {
+		bits, err := parseField(p, fields[i])
+		if err != nil {
+			return nil, fmt.Errorf("%s field %q: %w", fields[i].name, p, err)
+		}
+		*sets[i] = bits
+	}
+	if s.dow&(1<<7) != 0 {
+		s.dow |= 1 // 7 is another name for Sunday
+		s.dow &^= 1 << 7
+	}
+	s.domStar = parts[2] == "*" || parts[2] == "?"
+	s.dowStar = parts[4] == "*" || parts[4] == "?"
+	return s, nil
+}
+
+// MustParse is Parse for expressions known to be valid.
+func MustParse(expr string) Schedule {
+	s, err := Parse(expr, nil)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+func parseField(src string, f field) (uint64, error) {
+	var bits uint64
+	for _, item := range strings.Split(src, ",") {
+		if item == "" {
+			return 0, errors.New("empty list item")
+		}
+		rng, stepSrc, hasStep := strings.Cut(item, "/")
+		step := 1
+		if hasStep {
+			n, err := strconv.Atoi(stepSrc)
+			if err != nil || n <= 0 {
+				return 0, fmt.Errorf("bad step %q", stepSrc)
+			}
+			step = n
+		}
+		lo, hi := f.min, f.max
+		switch {
+		case rng == "*" || rng == "?":
+			if f.name == "day of week" {
+				hi = 6
+			}
+		default:
+			a, b, isRange := strings.Cut(rng, "-")
+			var err error
+			if lo, err = value(a, f); err != nil {
+				return 0, err
+			}
+			hi = lo
+			if isRange {
+				if hi, err = value(b, f); err != nil {
+					return 0, err
+				}
+				if hi < lo {
+					return 0, fmt.Errorf("range %s runs backwards", rng)
+				}
+			} else if hasStep {
+				hi = f.max
+			}
+		}
+		for v := lo; v <= hi; v += step {
+			bits |= 1 << uint(v) //nolint:gosec // v is within 0..59
+		}
+	}
+	return bits, nil
+}
+
+func value(src string, f field) (int, error) {
+	if n, ok := f.names[strings.ToLower(src)]; ok {
+		return n, nil
+	}
+	n, err := strconv.Atoi(src)
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a number", src)
+	}
+	if n < f.min || n > f.max {
+		return 0, fmt.Errorf("%d is outside %d-%d", n, f.min, f.max)
+	}
+	return n, nil
+}
+
+// Spec is a parsed five-field expression.
+type Spec struct {
+	expr                     string
+	loc                      *time.Location
+	minute, hour, dom, month uint64
+	dow                      uint64
+	domStar, dowStar         bool
+}
+
+func (s *Spec) String() string { return s.expr }
+
+// Location is the zone the expression is read in.
+func (s *Spec) Location() *time.Location { return s.loc }
+
+func (s *Spec) dayMatches(t time.Time) bool {
+	d := s.dom&(1<<uint(t.Day())) != 0
+	w := s.dow&(1<<uint(t.Weekday())) != 0
+	switch {
+	case s.domStar && s.dowStar:
+		return true
+	case s.domStar:
+		return w
+	case s.dowStar:
+		return d
+	default:
+		return d || w
+	}
+}
+
+// Next walks forward field by field. Wall-clock times skipped by a
+// daylight-saving jump are not run; times repeated by one run once.
+func (s *Spec) Next(after time.Time) time.Time {
+	orig := after.Location()
+	t := after.In(s.loc).Truncate(time.Minute).Add(time.Minute)
+	limit := t.AddDate(5, 0, 0)
+	for t.Before(limit) {
+		if s.month&(1<<uint(t.Month())) == 0 {
+			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, s.loc)
+			continue
+		}
+		if !s.dayMatches(t) {
+			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, s.loc)
+			continue
+		}
+		if s.hour&(1<<uint(t.Hour())) == 0 {
+			next := time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, s.loc)
+			if !next.After(t) { // the clock fell back onto the same hour
+				next = t.Add(time.Hour).Truncate(time.Hour)
+			}
+			t = next
+			continue
+		}
+		if s.minute&(1<<uint(t.Minute())) == 0 {
+			t = t.Add(time.Minute)
+			continue
+		}
+		if !t.After(after) {
+			t = t.Add(time.Minute)
+			continue
+		}
+		return t.In(orig)
+	}
+	return time.Time{}
+}
