@@ -478,7 +478,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 				err = sse(w, "trip", struct {
 					TripBrief
 					Stops []*history.Stop `json:"stops"`
-				}{brief(ev.Trip, now()), stripOutput(ev.Trip.Stops)})
+				}{brief(ev.Trip, now()), stripOutput(ev.Trip.Clone().Stops)})
 			} else {
 				err = sse(w, ev.Kind, map[string]string{"line": ev.Line})
 			}
@@ -490,6 +490,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// stripOutput blanks the output of a copy; events are shared between
+// subscribers and must not be changed.
 func stripOutput(stops []*history.Stop) []*history.Stop {
 	for _, st := range stops {
 		for _, a := range st.Attempts {
