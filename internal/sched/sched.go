@@ -488,6 +488,34 @@ func (s *Scheduler) Trip(id string) *history.Trip {
 	return s.hist.Get(id)
 }
 
+// Output returns a station's output in a trip: live for a running
+// attempt, otherwise the last attempt's.
+func (s *Scheduler) Output(tripID, station string) (string, bool) {
+	s.mu.Lock()
+	for _, sv := range s.active {
+		if sv.trip.ID != tripID {
+			continue
+		}
+		if tail := sv.tails[station]; tail != nil {
+			s.mu.Unlock()
+			return tail.String(), true
+		}
+	}
+	s.mu.Unlock()
+	t := s.Trip(tripID)
+	if t == nil {
+		return "", false
+	}
+	st := t.Stop(station)
+	if st == nil {
+		return "", false
+	}
+	if len(st.Attempts) == 0 {
+		return "", true
+	}
+	return st.Attempts[len(st.Attempts)-1].Output, true
+}
+
 // Departure is an upcoming scheduled or queued trip.
 type Departure struct {
 	Line    string    `json:"line"`
