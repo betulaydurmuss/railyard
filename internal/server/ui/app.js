@@ -151,6 +151,39 @@
     }
   }
 
+  /* ---------- live updates ---------- */
+  let es = null;
+  let pending = null;
+  function connect() {
+    const url = "/api/stream" + (token ? "?token=" + encodeURIComponent(token) : "");
+    es = new EventSource(url);
+    const feed = $("#feed");
+    es.addEventListener("hello", () => {
+      feed.classList.add("on");
+      feed.querySelector("em").textContent = "live";
+    });
+    es.addEventListener("trip", (e) => {
+      const t = JSON.parse(e.data);
+      ticker(describe(t));
+      if (state.route && state.route.name === "trip" && state.route.arg === t.id) {
+        refresh(false, 250);
+      } else {
+        refresh(false, 900);
+      }
+    });
+    es.addEventListener("line", () => refresh(false, 300));
+    es.onerror = () => {
+      feed.classList.remove("on");
+      feed.querySelector("em").textContent = "reconnecting";
+    };
+  }
+
+  function refresh(now, wait) {
+    if (!state.route || !PAGES[state.route.name].live) return;
+    if (pending) clearTimeout(pending);
+    pending = setTimeout(() => { pending = null; render(true); }, now ? 0 : wait || 800);
+  }
+
   /* ---------- router ---------- */
   function parse() {
     const h = location.hash.replace(/^#\/?/, "");
@@ -325,6 +358,7 @@
     setInterval(() => { if (state.route && state.route.name === "graph") render(true); }, 30000);
     tickClock();
     await render(false);
+    connect();
   }
   start();
 })();
