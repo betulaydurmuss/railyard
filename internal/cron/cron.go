@@ -268,3 +268,16 @@ func (e Every) Next(after time.Time) time.Time {
 	next := (n/d + 1) * d
 	return time.Unix(0, next).In(after.Location())
 }
+
+// Upcoming lists the next n activations after t.
+func Upcoming(s Schedule, t time.Time, n int) []time.Time {
+	out := make([]time.Time, 0, n)
+	for range n {
+		t = s.Next(t)
+		if t.IsZero() {
+			break
+		}
+		out = append(out, t)
+	}
+	return out
+}
