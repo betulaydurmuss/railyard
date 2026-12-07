@@ -216,6 +216,22 @@ func (n *Network) Validate() error {
 		}
 		n.validateStations(l, bad)
 	}
+	for _, l := range n.Lines {
+		if l == nil {
+			continue
+		}
+		for _, f := range l.Follows {
+			switch {
+			case f == l.ID:
+				bad("line %q follows itself", l.ID)
+			case ids[f] == nil:
+				bad("line %q follows unknown line %q", l.ID, f)
+			}
+		}
+	}
+	if cyc := followCycle(n.Lines); cyc != nil {
+		bad("lines follow each other in a loop: %s", strings.Join(cyc, " -> "))
+	}
 	return errors.Join(errs...)
 }
 
@@ -336,6 +352,17 @@ func topo(stations []*Station) ([]*Station, []string) {
 	return out, nil
 }
 
+func followCycle(lines []*Line) []string {
+	var ss []*Station
+	for _, l := range lines {
+		if l != nil {
+			ss = append(ss, &Station{ID: l.ID, After: l.Follows})
+		}
+	}
+	_, cyc := topo(ss)
+	return cyc
+}
+
 // Location is the zone schedules are read in.
 func (n *Network) Location() *time.Location {
 	if n.loc == nil {
@@ -352,6 +379,17 @@ func (n *Network) Line(id string) *Line {
 		}
 	}
 	return nil
+}
+
+// Followers lists the lines that depart when id arrives.
+func (n *Network) Followers(id string) []*Line {
+	var out []*Line
+	for _, l := range n.Lines {
+		if slices.Contains(l.Follows, id) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // Sched is the parsed schedule, or nil for a line without one.
