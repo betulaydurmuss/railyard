@@ -238,8 +238,8 @@
           `<text class="row-label" x="${left - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(clip(s.name, 18))}</text>`);
         y += rowH;
       });
-      bands.push(`<rect x="0" y="${first}" width="64" height="${y - first}" fill="${esc(l.color)}" />` +
-        `<text class="line-label${light(l.color) ? " dark" : ""}" x="8" y="${first + 15}"${light(l.color) ? ' fill="#151515"' : ""}>${esc(clip(l.name, 9))}</text>`);
+      bands.push(`<rect x="0" y="${first}" width="86" height="${y - first}" fill="${esc(l.color)}" />` +
+        `<text class="line-label${light(l.color) ? " dark" : ""}" x="8" y="${first + 15}"${light(l.color) ? ' fill="#151515"' : ""}>${esc(clip(l.name, 11))}</text>`);
       y += groupGap;
     });
     const height = y + 10;
