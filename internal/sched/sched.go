@@ -401,6 +401,13 @@ func (s *Scheduler) finish(ctx context.Context, l *config.Line, sv *service) {
 	if s.ctx.Err() != nil {
 		return
 	}
+	if t.Status == history.OK {
+		for _, f := range s.net.Followers(l.ID) {
+			if !s.paused[f.ID] {
+				s.departLocked(f, ByFollow+l.ID, t.Finished)
+			}
+		}
+	}
 	if q := s.queued[l.ID]; len(q) > 0 {
 		s.queued[l.ID] = q[1:]
 		s.departLocked(l, q[0].trigger, q[0].due)
