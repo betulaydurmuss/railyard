@@ -61,6 +61,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/meta", s.guard(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.opt.Meta) }))
 	s.mux.Handle("GET /api/network", s.guard(s.network))
 	s.mux.Handle("GET /api/board", s.guard(s.board))
+	s.mux.Handle("GET /api/status", s.guard(s.status))
 	s.mux.Handle("GET /api/lines/{id}", s.guard(s.line))
 	s.mux.Handle("GET /api/trips", s.guard(s.trips))
 	s.mux.Handle("GET /api/trips/{id}", s.guard(s.trip))
@@ -224,6 +225,31 @@ func (s *Server) board(w http.ResponseWriter, r *http.Request) {
 		InService  []TripBrief       `json:"in_service"`
 		Arrivals   []TripBrief       `json:"arrivals"`
 	}{now, deps, briefs(s.opt.Sched.Active(), now), briefs(s.opt.History.Recent(n), now)})
+}
+
+// StatusRow is one line on the service status board.
+type StatusRow struct {
+	Line   string            `json:"line"`
+	Stats  history.LineStats `json:"stats"`
+	Recent []TripBrief       `json:"recent"`
+}
+
+func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
+	now := s.opt.Now()
+	var rows []StatusRow
+	for _, l := range s.opt.Sched.Network().Lines {
+		ts := s.opt.History.Line(l.ID, 0)
+		st := history.Stats(ts)
+		if s.opt.Sched.Paused(l.ID) {
+			st.Level = history.Suspended
+		}
+		recent := ts
+		if len(recent) > history.Window {
+			recent = recent[:history.Window]
+		}
+		rows = append(rows, StatusRow{Line: l.ID, Stats: st, Recent: briefs(recent, now)})
+	}
+	writeJSON(w, http.StatusOK, rows)
 }
 
 func (s *Server) line(w http.ResponseWriter, r *http.Request) {
