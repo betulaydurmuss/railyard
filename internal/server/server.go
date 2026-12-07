@@ -66,6 +66,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/trips", s.guard(s.trips))
 	s.mux.Handle("GET /api/trips/{id}", s.guard(s.trip))
 	s.mux.Handle("GET /api/trips/{id}/output/{station}", s.guard(s.output))
+	s.mux.Handle("GET /api/timeline", s.guard(s.timeline))
 	s.mux.Handle("GET /", uiHandler())
 	return s
 }
@@ -326,6 +327,57 @@ func (s *Server) output(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(out))
+}
+
+// Run is one trip on the time-distance diagram: when it reached and left
+// each station.
+type Run struct {
+	Trip   string     `json:"trip"`
+	Line   string     `json:"line"`
+	Status string     `json:"status"`
+	Stops  []RunPoint `json:"stops"`
+}
+
+// RunPoint is a station's span within a trip.
+type RunPoint struct {
+	Station string    `json:"station"`
+	Status  string    `json:"status"`
+	From    time.Time `json:"from"`
+	To      time.Time `json:"to"`
+}
+
+func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
+	hours := intParam(r, "hours", 6, 1, 24*14)
+	now := s.opt.Now()
+	since := now.Add(-time.Duration(hours) * time.Hour)
+	ts := s.opt.History.Since(since)
+	ts = append(ts, s.opt.Sched.Active()...)
+	line := r.URL.Query().Get("line")
+	runs := []Run{}
+	for _, t := range ts {
+		if line != "" && t.Line != line {
+			continue
+		}
+		run := Run{Trip: t.ID, Line: t.Line, Status: t.Status}
+		for _, st := range t.Stops {
+			if st.Started.IsZero() {
+				continue
+			}
+			to := st.Finished
+			if to.IsZero() {
+				to = now
+			}
+			run.Stops = append(run.Stops, RunPoint{st.Station, st.Status, st.Started, to})
+		}
+		if len(run.Stops) > 0 {
+			runs = append(runs, run)
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		From time.Time `json:"from"`
+		To   time.Time `json:"to"`
+		Runs []Run     `json:"runs"`
+	}{since, now, runs})
 }
 
 func intParam(r *http.Request, name string, def, lo, hi int) int {
