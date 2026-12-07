@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"sort"
 	"time"
 )
@@ -59,6 +60,9 @@ func (e Exec) Run(ctx context.Context, j Job, out io.Writer) Result {
 		defer cancel()
 	}
 	name, args := j.Run[0], j.Run[1:]
+	if j.Shell {
+		name, args = shell(j.Run[0])
+	}
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // running configured commands is the point
 	cmd.Dir = j.Dir
 	cmd.Env = environ(j)
@@ -97,6 +101,13 @@ func exitCode(cmd *exec.Cmd, err error) int {
 		return -1
 	}
 	return 0
+}
+
+func shell(script string) (string, []string) {
+	if runtime.GOOS == "windows" {
+		return "cmd", []string{"/C", script}
+	}
+	return "/bin/sh", []string{"-c", script}
 }
 
 // environ is the parent environment, the station's own variables and a
