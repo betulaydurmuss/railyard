@@ -40,6 +40,16 @@ var fields = [5]field{
 	}},
 }
 
+var macros = map[string]string{
+	"@yearly":   "0 0 1 1 *",
+	"@annually": "0 0 1 1 *",
+	"@monthly":  "0 0 1 * *",
+	"@weekly":   "0 0 * * 0",
+	"@daily":    "0 0 * * *",
+	"@midnight": "0 0 * * *",
+	"@hourly":   "0 * * * *",
+}
+
 // Parse reads an expression. Times are interpreted in loc; nil means UTC.
 func Parse(expr string, loc *time.Location) (Schedule, error) {
 	if loc == nil {
@@ -49,7 +59,13 @@ func Parse(expr string, loc *time.Location) (Schedule, error) {
 	if src == "" {
 		return nil, errors.New("empty schedule")
 	}
-	parts := strings.Fields(src)
+	body := src
+	if m, ok := macros[strings.ToLower(src)]; ok {
+		body = m
+	} else if strings.HasPrefix(src, "@") {
+		return nil, fmt.Errorf("unknown macro %q", src)
+	}
+	parts := strings.Fields(body)
 	if len(parts) != 5 {
 		return nil, fmt.Errorf("%q: want 5 fields (minute hour day month weekday), got %d", src, len(parts))
 	}
