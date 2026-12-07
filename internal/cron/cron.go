@@ -246,7 +246,7 @@ func (s *Spec) Next(after time.Time) time.Time {
 			t = t.Add(time.Minute)
 			continue
 		}
-		if !t.After(after) {
+		if !t.After(after) || !wall(t).After(wall(after.In(s.loc))) {
 			t = t.Add(time.Minute)
 			continue
 		}
@@ -280,4 +280,10 @@ func Upcoming(s Schedule, t time.Time, n int) []time.Time {
 		out = append(out, t)
 	}
 	return out
+}
+
+// wall drops the zone offset, so the repeated hour of a daylight-saving
+// change compares equal to its first pass.
+func wall(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
 }
