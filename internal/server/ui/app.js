@@ -16,7 +16,7 @@
     trip: { render: tripPage, live: true },
   };
 
-  const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
+  const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 1, tripStation: null, tripAttempt: null };
 
   /* ---------- token and API ---------- */
   const params = new URLSearchParams(location.search);
