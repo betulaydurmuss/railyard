@@ -19,58 +19,58 @@ import (
 	"github.com/betulaydurmuss/railyard/internal/runner"
 )
 
-// Network is the demo configuration. Stations "run" a program that does
-// not exist; only the demo runner ever sees them.
+// Network is the demo configuration. The commands look real but only the
+// demo runner ever sees them; nothing is executed.
 const Network = `{
   "name": "Northgate Yard",
   "max_parallel": 6,
   "defaults": {"timeout": "5m", "retries": 1, "backoff": "2s"},
   "lines": [
     {"id": "ingest", "name": "Ingest", "color": "#e1251b", "schedule": "@every 2m", "stations": [
-      {"id": "pull-feeds", "name": "Pull feeds", "run": ["demo"]},
-      {"id": "validate", "name": "Validate", "run": ["demo"], "after": ["pull-feeds"]},
-      {"id": "dedupe", "name": "Dedupe", "run": ["demo"], "after": ["validate"]},
-      {"id": "enrich", "name": "Enrich", "run": ["demo"], "after": ["validate"], "retries": 2},
-      {"id": "load", "name": "Load warehouse", "run": ["demo"], "after": ["dedupe", "enrich"]}
+      {"id": "pull-feeds", "name": "Pull feeds", "run": ["./bin/feeds", "pull", "--all"]},
+      {"id": "validate", "name": "Validate", "run": ["./bin/feeds", "validate"], "after": ["pull-feeds"]},
+      {"id": "dedupe", "name": "Dedupe", "run": ["./bin/feeds", "dedupe"], "after": ["validate"]},
+      {"id": "enrich", "name": "Enrich", "run": ["./bin/enrich", "--geo", "--fx"], "after": ["validate"], "retries": 2},
+      {"id": "load", "name": "Load warehouse", "run": ["psql", "-f", "sql/load_orders.sql"], "after": ["dedupe", "enrich"]}
     ]},
     {"id": "build", "name": "Build", "color": "#0098d4", "schedule": "@every 3m", "stations": [
-      {"id": "checkout", "name": "Checkout", "run": ["demo"]},
-      {"id": "unit", "name": "Unit tests", "run": ["demo"], "after": ["checkout"]},
-      {"id": "lint", "name": "Lint", "run": ["demo"], "after": ["checkout"]},
-      {"id": "vet", "name": "Vet", "run": ["demo"], "after": ["checkout"]},
-      {"id": "compile", "name": "Compile", "run": ["demo"], "after": ["unit", "lint", "vet"]},
-      {"id": "package", "name": "Package", "run": ["demo"], "after": ["compile"]}
+      {"id": "checkout", "name": "Checkout", "run": ["git", "pull", "--ff-only"]},
+      {"id": "unit", "name": "Unit tests", "run": ["go", "test", "./..."], "after": ["checkout"]},
+      {"id": "lint", "name": "Lint", "run": ["golangci-lint", "run"], "after": ["checkout"]},
+      {"id": "vet", "name": "Vet", "run": ["go", "vet", "./..."], "after": ["checkout"]},
+      {"id": "compile", "name": "Compile", "run": ["go", "build", "-o", "dist/", "./cmd/..."], "after": ["unit", "lint", "vet"]},
+      {"id": "package", "name": "Package", "run": ["docker", "build", "-t", "northgate:latest", "."], "after": ["compile"]}
     ]},
     {"id": "deploy", "name": "Deploy", "color": "#00a650", "follows": ["build"], "overlap": "queue", "stations": [
-      {"id": "plan", "name": "Plan", "run": ["demo"]},
-      {"id": "migrate", "name": "Migrate", "run": ["demo"], "after": ["plan"], "retries": 0},
-      {"id": "canary", "name": "Canary", "run": ["demo"], "after": ["migrate"]},
-      {"id": "promote", "name": "Promote", "run": ["demo"], "after": ["canary"]}
+      {"id": "plan", "name": "Plan", "run": ["./deploy/plan.sh"]},
+      {"id": "migrate", "name": "Migrate", "run": ["./bin/migrate", "up"], "after": ["plan"], "retries": 0},
+      {"id": "canary", "name": "Canary", "run": ["./deploy/canary.sh", "5%"], "after": ["migrate"]},
+      {"id": "promote", "name": "Promote", "run": ["./deploy/promote.sh"], "after": ["canary"]}
     ]},
     {"id": "reports", "name": "Reports", "color": "#f7a800", "follows": ["ingest"], "stations": [
-      {"id": "aggregate", "name": "Aggregate", "run": ["demo"]},
-      {"id": "render", "name": "Render PDFs", "run": ["demo"], "after": ["aggregate"]},
-      {"id": "mail", "name": "Mail out", "run": ["demo"], "after": ["render"], "allow_failure": true}
+      {"id": "aggregate", "name": "Aggregate", "run": ["./bin/reports", "aggregate"]},
+      {"id": "render", "name": "Render PDFs", "run": ["./bin/reports", "render", "--pdf"], "after": ["aggregate"]},
+      {"id": "mail", "name": "Mail out", "run": ["./bin/reports", "mail"], "after": ["render"], "allow_failure": true}
     ]},
     {"id": "search", "name": "Search index", "color": "#f49ac1", "follows": ["ingest"], "stations": [
-      {"id": "export", "name": "Export", "run": ["demo"]},
-      {"id": "reindex", "name": "Reindex", "run": ["demo"], "after": ["export"]},
-      {"id": "swap", "name": "Swap alias", "run": ["demo"], "after": ["reindex"]}
+      {"id": "export", "name": "Export", "run": ["./bin/search", "export"]},
+      {"id": "reindex", "name": "Reindex", "run": ["./bin/search", "reindex"], "after": ["export"]},
+      {"id": "swap", "name": "Swap alias", "run": ["./bin/search", "swap-alias"], "after": ["reindex"]}
     ]},
     {"id": "backup", "name": "Backups", "color": "#9b4f96", "schedule": "*/5 * * * *", "stations": [
-      {"id": "snapshot", "name": "Snapshot", "run": ["demo"]},
-      {"id": "compress", "name": "Compress", "run": ["demo"], "after": ["snapshot"]},
-      {"id": "upload", "name": "Upload", "run": ["demo"], "after": ["compress"], "retries": 3},
-      {"id": "verify", "name": "Verify", "run": ["demo"], "after": ["upload"]}
+      {"id": "snapshot", "name": "Snapshot", "run": ["pg_dump", "-Fc", "-f", "/backups/main.dump", "northgate"]},
+      {"id": "compress", "name": "Compress", "run": ["zstd", "-19", "/backups/main.dump"], "after": ["snapshot"]},
+      {"id": "upload", "name": "Upload", "run": ["aws", "s3", "cp", "/backups/main.dump.zst", "s3://northgate-backups/"], "after": ["compress"], "retries": 3},
+      {"id": "verify", "name": "Verify", "run": ["./bin/restore-test"], "after": ["upload"]}
     ]},
     {"id": "certs", "name": "Certificates", "color": "#ef7b10", "schedule": "@every 7m", "stations": [
-      {"id": "scan", "name": "Scan", "run": ["demo"]},
-      {"id": "renew", "name": "Renew", "run": ["demo"], "after": ["scan"]}
+      {"id": "scan", "name": "Scan", "run": ["./bin/certs", "scan"]},
+      {"id": "renew", "name": "Renew", "run": ["./bin/certs", "renew"], "after": ["scan"]}
     ]},
     {"id": "cleanup", "name": "Cleanup", "color": "#894e24", "schedule": "0 3 * * *", "paused": true, "stations": [
-      {"id": "prune-logs", "name": "Prune logs", "run": ["demo"]},
-      {"id": "vacuum", "name": "Vacuum", "run": ["demo"]},
-      {"id": "rotate", "name": "Rotate keys", "run": ["demo"], "after": ["prune-logs", "vacuum"]}
+      {"id": "prune-logs", "name": "Prune logs", "run": ["find", "/var/log/northgate", "-mtime", "+14", "-delete"]},
+      {"id": "vacuum", "name": "Vacuum", "run": ["psql", "-c", "VACUUM ANALYZE"]},
+      {"id": "rotate", "name": "Rotate keys", "run": ["./bin/keys", "rotate"], "after": ["prune-logs", "vacuum"]}
     ]}
   ]
 }`
