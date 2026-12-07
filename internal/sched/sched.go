@@ -191,6 +191,20 @@ func (s *Scheduler) Dispatch(line string) (*history.Trip, error) {
 	return t.Clone(), nil
 }
 
+// Cancel stops a trip in service.
+func (s *Scheduler) Cancel(tripID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sv := range s.active {
+		if sv.trip.ID == tripID {
+			sv.byHand = true
+			sv.cancel()
+			return nil
+		}
+	}
+	return ErrNoTrip
+}
+
 // departLocked starts a trip, queues it or records it as skipped.
 func (s *Scheduler) departLocked(l *config.Line, trigger string, due time.Time) *history.Trip {
 	if s.active[l.ID] != nil {
