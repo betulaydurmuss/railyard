@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -67,6 +68,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/trips/{id}", s.guard(s.trip))
 	s.mux.Handle("GET /api/trips/{id}/output/{station}", s.guard(s.output))
 	s.mux.Handle("GET /api/timeline", s.guard(s.timeline))
+	s.mux.Handle("GET /api/stream", s.guard(s.stream))
 	s.mux.Handle("GET /", uiHandler())
 	return s
 }
@@ -378,6 +380,72 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
 		To   time.Time `json:"to"`
 		Runs []Run     `json:"runs"`
 	}{since, now, runs})
+}
+
+func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	events, cancel := s.opt.Sched.Subscribe()
+	defer cancel()
+	if err := sse(w, "hello", map[string]any{"now": s.opt.Now(), "in_service": len(s.opt.Sched.Active())}); err != nil {
+		return
+	}
+	fl.Flush()
+	beat := time.NewTicker(s.opt.Heartbeat)
+	defer beat.Stop()
+	now := s.opt.Now
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-beat.C:
+			if _, err := fmt.Fprint(w, ": beat\n\n"); err != nil {
+				return
+			}
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			var err error
+			if ev.Kind == "trip" {
+				err = sse(w, "trip", struct {
+					TripBrief
+					Stops []*history.Stop `json:"stops"`
+				}{brief(ev.Trip, now()), stripOutput(ev.Trip.Stops)})
+			} else {
+				err = sse(w, ev.Kind, map[string]string{"line": ev.Line})
+			}
+			if err != nil {
+				return
+			}
+		}
+		fl.Flush()
+	}
+}
+
+func stripOutput(stops []*history.Stop) []*history.Stop {
+	for _, st := range stops {
+		for _, a := range st.Attempts {
+			a.Output = ""
+		}
+	}
+	return stops
+}
+
+func sse(w http.ResponseWriter, event string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+	return err
 }
 
 func intParam(r *http.Request, name string, def, lo, hi int) int {
