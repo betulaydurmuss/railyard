@@ -1,0 +1,208 @@
+// Package demo provides an invented network, a runner that pretends to
+// execute its stations, and a few days of past trips, so the panel can be
+// shown without running anything real.
+package demo
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"math"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/betulaydurmuss/railyard/internal/config"
+	"github.com/betulaydurmuss/railyard/internal/runner"
+)
+
+// Network is the demo configuration. Stations "run" a program that does
+// not exist; only the demo runner ever sees them.
+const Network = `{
+  "name": "Northgate Yard",
+  "max_parallel": 6,
+  "defaults": {"timeout": "5m", "retries": 1, "backoff": "2s"},
+  "lines": [
+    {"id": "ingest", "name": "Ingest", "color": "#e1251b", "schedule": "@every 2m", "stations": [
+      {"id": "pull-feeds", "name": "Pull feeds", "run": ["demo"]},
+      {"id": "validate", "name": "Validate", "run": ["demo"], "after": ["pull-feeds"]},
+      {"id": "dedupe", "name": "Dedupe", "run": ["demo"], "after": ["validate"]},
+      {"id": "enrich", "name": "Enrich", "run": ["demo"], "after": ["validate"], "retries": 2},
+      {"id": "load", "name": "Load warehouse", "run": ["demo"], "after": ["dedupe", "enrich"]}
+    ]},
+    {"id": "build", "name": "Build", "color": "#0098d4", "schedule": "@every 3m", "stations": [
+      {"id": "checkout", "name": "Checkout", "run": ["demo"]},
+      {"id": "unit", "name": "Unit tests", "run": ["demo"], "after": ["checkout"]},
+      {"id": "lint", "name": "Lint", "run": ["demo"], "after": ["checkout"]},
+      {"id": "vet", "name": "Vet", "run": ["demo"], "after": ["checkout"]},
+      {"id": "compile", "name": "Compile", "run": ["demo"], "after": ["unit", "lint", "vet"]},
+      {"id": "package", "name": "Package", "run": ["demo"], "after": ["compile"]}
+    ]},
+    {"id": "deploy", "name": "Deploy", "color": "#00a650", "follows": ["build"], "overlap": "queue", "stations": [
+      {"id": "plan", "name": "Plan", "run": ["demo"]},
+      {"id": "migrate", "name": "Migrate", "run": ["demo"], "after": ["plan"], "retries": 0},
+      {"id": "canary", "name": "Canary", "run": ["demo"], "after": ["migrate"]},
+      {"id": "promote", "name": "Promote", "run": ["demo"], "after": ["canary"]}
+    ]},
+    {"id": "reports", "name": "Reports", "color": "#f7a800", "follows": ["ingest"], "stations": [
+      {"id": "aggregate", "name": "Aggregate", "run": ["demo"]},
+      {"id": "render", "name": "Render PDFs", "run": ["demo"], "after": ["aggregate"]},
+      {"id": "mail", "name": "Mail out", "run": ["demo"], "after": ["render"], "allow_failure": true}
+    ]},
+    {"id": "search", "name": "Search index", "color": "#f49ac1", "follows": ["ingest"], "stations": [
+      {"id": "export", "name": "Export", "run": ["demo"]},
+      {"id": "reindex", "name": "Reindex", "run": ["demo"], "after": ["export"]},
+      {"id": "swap", "name": "Swap alias", "run": ["demo"], "after": ["reindex"]}
+    ]},
+    {"id": "backup", "name": "Backups", "color": "#9b4f96", "schedule": "*/5 * * * *", "stations": [
+      {"id": "snapshot", "name": "Snapshot", "run": ["demo"]},
+      {"id": "compress", "name": "Compress", "run": ["demo"], "after": ["snapshot"]},
+      {"id": "upload", "name": "Upload", "run": ["demo"], "after": ["compress"], "retries": 3},
+      {"id": "verify", "name": "Verify", "run": ["demo"], "after": ["upload"]}
+    ]},
+    {"id": "certs", "name": "Certificates", "color": "#ef7b10", "schedule": "@every 7m", "stations": [
+      {"id": "scan", "name": "Scan", "run": ["demo"]},
+      {"id": "renew", "name": "Renew", "run": ["demo"], "after": ["scan"]}
+    ]},
+    {"id": "cleanup", "name": "Cleanup", "color": "#894e24", "schedule": "0 3 * * *", "paused": true, "stations": [
+      {"id": "prune-logs", "name": "Prune logs", "run": ["demo"]},
+      {"id": "vacuum", "name": "Vacuum", "run": ["demo"]},
+      {"id": "rotate", "name": "Rotate keys", "run": ["demo"], "after": ["prune-logs", "vacuum"]}
+    ]}
+  ]
+}`
+
+// Load parses the demo network.
+func Load() *config.Network {
+	n, err := config.Parse([]byte(Network))
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// profile is how a station behaves: typical duration and failure odds.
+type profile struct {
+	mean time.Duration
+	fail float64
+	log  []string
+}
+
+var profiles = map[string]profile{
+	"pull-feeds": {6 * time.Second, 0.03, []string{"GET feeds/orders.ndjson 200", "GET feeds/stock.ndjson 200", "GET feeds/returns.ndjson 200"}},
+	"validate":   {4 * time.Second, 0.02, []string{"schema orders v7 ok", "rejected %d rows with empty sku"}},
+	"dedupe":     {5 * time.Second, 0.01, []string{"%d duplicates dropped"}},
+	"enrich":     {8 * time.Second, 0.12, []string{"geo lookup cache hit 94%%", "currency rates as of 06:00"}},
+	"load":       {7 * time.Second, 0.03, []string{"COPY staging.orders %d rows", "swap partition p_today"}},
+	"checkout":   {2 * time.Second, 0.01, []string{"fetched origin main", "HEAD is now at %x"}},
+	"unit":       {14 * time.Second, 0.08, []string{"ok  inventory  %d.%ds", "ok  billing    1.204s", "ok  api        3.88s"}},
+	"lint":       {6 * time.Second, 0.04, []string{"0 issues"}},
+	"vet":        {4 * time.Second, 0.01, []string{"vet: clean"}},
+	"compile":    {9 * time.Second, 0.02, []string{"linking northgate-api", "binary %d KB"}},
+	"package":    {5 * time.Second, 0.02, []string{"image sha256:%x", "pushed registry.internal/northgate:%d"}},
+	"plan":       {3 * time.Second, 0.02, []string{"%d changes, 0 to destroy"}},
+	"migrate":    {6 * time.Second, 0.06, []string{"applying 20261207_%d_add_index", "migration complete"}},
+	"canary":     {12 * time.Second, 0.07, []string{"5%% traffic for 10m", "p99 %dms within budget"}},
+	"promote":    {4 * time.Second, 0.01, []string{"100%% traffic on new version"}},
+	"aggregate":  {9 * time.Second, 0.03, []string{"rolled up %d orders"}},
+	"render":     {11 * time.Second, 0.04, []string{"rendered %d pages"}},
+	"mail":       {3 * time.Second, 0.15, []string{"queued %d messages", "smtp relay accepted"}},
+	"export":     {7 * time.Second, 0.02, []string{"exported %d documents"}},
+	"reindex":    {16 * time.Second, 0.05, []string{"bulk index %d/s"}},
+	"swap":       {2 * time.Second, 0.01, []string{"alias products -> products_%d"}},
+	"snapshot":   {8 * time.Second, 0.02, []string{"snapshot pg-main-%d"}},
+	"compress":   {10 * time.Second, 0.01, []string{"zstd ratio 4.%d"}},
+	"upload":     {9 * time.Second, 0.18, []string{"PUT s3://northgate-backups/%x", "uploaded %d MB"}},
+	"verify":     {6 * time.Second, 0.03, []string{"restore test ok, %d tables"}},
+	"scan":       {3 * time.Second, 0.01, []string{"%d certificates, earliest expiry in 41 days"}},
+	"renew":      {4 * time.Second, 0.05, []string{"nothing to renew"}},
+	"prune-logs": {5 * time.Second, 0.01, []string{"removed %d files"}},
+	"vacuum":     {12 * time.Second, 0.02, []string{"vacuum analyze done"}},
+	"rotate":     {3 * time.Second, 0.02, []string{"rotated %d keys"}},
+}
+
+var failures = []string{
+	"connection reset by peer",
+	"context deadline exceeded while waiting for lock",
+	"exit status 1",
+	"503 Service Unavailable",
+	"assertion failed: expected 200 rows, got 199",
+	"disk quota exceeded",
+}
+
+// Runner pretends to run demo stations. Speed divides every duration, so
+// 2 makes trips twice as quick.
+type Runner struct {
+	Speed float64
+
+	mu  sync.Mutex
+	rng *rand.Rand
+}
+
+// NewRunner returns a runner with its own random source.
+func NewRunner(seed uint64, speed float64) *Runner {
+	if speed <= 0 {
+		speed = 1
+	}
+	return &Runner{Speed: speed, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))} //nolint:gosec // invented data
+}
+
+func (r *Runner) roll() (float64, float64, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.rng.Float64(), r.rng.NormFloat64(), r.rng.IntN(9000) + 100
+}
+
+// Run writes plausible output over a plausible time and sometimes fails.
+func (r *Runner) Run(ctx context.Context, j runner.Job, out io.Writer) runner.Result {
+	p := lookup(j.Station)
+	u, z, n := r.roll()
+	d := duration(p.mean, z) / time.Duration(r.Speed*100) * 100
+	fail := u < p.fail
+	steps := len(p.log) + 1
+	fmt.Fprintf(out, "$ %s  # %s, attempt %d\n", strings.Join(j.Run, " "), j.Station, j.Attempt)
+	for i, l := range p.log {
+		select {
+		case <-ctx.Done():
+			fmt.Fprintln(out, "signal: terminated")
+			return runner.Result{Exit: -1, Err: ctx.Err()}
+		case <-time.After(d / time.Duration(steps)):
+		}
+		fmt.Fprintln(out, fill(l, n+i))
+	}
+	select {
+	case <-ctx.Done():
+		fmt.Fprintln(out, "signal: terminated")
+		return runner.Result{Exit: -1, Err: ctx.Err()}
+	case <-time.After(d / time.Duration(steps)):
+	}
+	if fail {
+		fmt.Fprintln(out, "error:", failures[n%len(failures)])
+		return runner.Result{Exit: 1 + n%3}
+	}
+	fmt.Fprintln(out, "done")
+	return runner.Result{}
+}
+
+func lookup(station string) profile {
+	if p, ok := profiles[station]; ok {
+		return p
+	}
+	h := fnv.New32a()
+	h.Write([]byte(station))
+	return profile{mean: time.Duration(2+h.Sum32()%10) * time.Second, fail: 0.03, log: []string{"working"}}
+}
+
+func duration(mean time.Duration, z float64) time.Duration {
+	f := math.Exp(0.35 * z)
+	return max(time.Duration(float64(mean)*f), 300*time.Millisecond)
+}
+
+func fill(format string, n int) string {
+	if !strings.Contains(format, "%") {
+		return format
+	}
+	return fmt.Sprintf(format, n, n%10)
+}
