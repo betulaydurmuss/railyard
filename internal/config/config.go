@@ -207,6 +207,7 @@ func (n *Network) Validate() error {
 		default:
 			bad("%s: overlap %q must be skip or queue", where, l.Overlap)
 		}
+		l.sched = nil
 		if l.Schedule != "" {
 			s, err := cron.Parse(l.Schedule, n.loc)
 			if err != nil {
