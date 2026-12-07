@@ -282,6 +282,16 @@ func (n *Network) validateStations(l *Line, bad func(string, ...any)) {
 		if s.Dir == "" {
 			s.Dir = n.Defaults.Dir
 		}
+		if len(n.Defaults.Env) > 0 {
+			env := make(map[string]string, len(n.Defaults.Env)+len(s.Env))
+			for k, v := range n.Defaults.Env {
+				env[k] = v
+			}
+			for k, v := range s.Env {
+				env[k] = v
+			}
+			s.Env = env
+		}
 	}
 	for _, s := range l.Stations {
 		if s == nil {
