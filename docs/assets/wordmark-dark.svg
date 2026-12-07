@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="96" viewBox="0 0 440 96" role="img" aria-label="railyard">
+  <rect x="4" y="10" width="64" height="64" rx="15" fill="#ffcd00"/>
+  <path d="M22 60V26h17a9 9 0 0 1 0 18H22m17 0 13 16" fill="none" stroke="#161616" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="88" y="54" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1" fill="#f6f5f0">railyard</text>
+  <g fill="none" stroke-width="6" stroke-linecap="round">
+    <path d="M90 76H180" stroke="#e1251b"/>
+    <path d="M180 76H270" stroke="#0098d4"/>
+    <path d="M270 76H360" stroke="#00a650"/>
+  </g>
+  <g fill="#fff" stroke="#f6f5f0" stroke-width="3">
+    <circle cx="90" cy="76" r="5"/><circle cx="180" cy="76" r="6"/><circle cx="270" cy="76" r="6"/><circle cx="360" cy="76" r="5"/>
+  </g>
+  <text x="372" y="80" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#b5b3aa">jobs on time</text>
+</svg>
