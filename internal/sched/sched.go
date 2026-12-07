@@ -205,6 +205,30 @@ func (s *Scheduler) Cancel(tripID string) error {
 	return ErrNoTrip
 }
 
+// Pause suspends or resumes a line's scheduled and following departures.
+// Dispatching by hand still works.
+func (s *Scheduler) Pause(line string, paused bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.net.Line(line) == nil {
+		return ErrNoLine
+	}
+	if paused {
+		s.paused[line] = true
+	} else {
+		delete(s.paused, line)
+	}
+	s.publishLocked(Event{Kind: "line", Line: line})
+	return nil
+}
+
+// Paused reports whether a line is suspended.
+func (s *Scheduler) Paused(line string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.paused[line]
+}
+
 // departLocked starts a trip, queues it or records it as skipped.
 func (s *Scheduler) departLocked(l *config.Line, trigger string, due time.Time) *history.Trip {
 	if s.active[l.ID] != nil {
