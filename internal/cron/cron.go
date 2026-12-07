@@ -97,6 +97,9 @@ func Parse(expr string, loc *time.Location) (Schedule, error) {
 	}
 	s.domStar = parts[2] == "*" || parts[2] == "?"
 	s.dowStar = parts[4] == "*" || parts[4] == "?"
+	if s.dom != 0 && !possible(s.dom, s.month) {
+		return nil, fmt.Errorf("%q never runs: no chosen month has those days", src)
+	}
 	return s, nil
 }
 
@@ -167,6 +170,24 @@ func value(src string, f field) (int, error) {
 		return 0, fmt.Errorf("%d is outside %d-%d", n, f.min, f.max)
 	}
 	return n, nil
+}
+
+// daysIn holds the longest length of each month (February in a leap year).
+var daysIn = [13]int{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+
+// possible reports whether some chosen month has some chosen day.
+func possible(dom, month uint64) bool {
+	for m := 1; m <= 12; m++ {
+		if month&(1<<uint(m)) == 0 {
+			continue
+		}
+		for d := 1; d <= daysIn[m]; d++ {
+			if dom&(1<<uint(d)) != 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Spec is a parsed five-field expression.
