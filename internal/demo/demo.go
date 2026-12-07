@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/betulaydurmuss/railyard/internal/config"
+	"github.com/betulaydurmuss/railyard/internal/history"
 	"github.com/betulaydurmuss/railyard/internal/runner"
 )
 
@@ -205,4 +206,116 @@ func fill(format string, n int) string {
 		return format
 	}
 	return fmt.Sprintf(format, n, n%10)
+}
+
+// Seed fills h with past trips for every scheduled or following line,
+// as if the network had been running for span before now.
+func Seed(h *history.Store, n *config.Network, now time.Time, span time.Duration, seed uint64) {
+	rng := rand.New(rand.NewPCG(seed, seed+1)) //nolint:gosec // invented data
+	type due struct {
+		line    *config.Line
+		at      time.Time
+		trigger string
+	}
+	var queue []due
+	start := now.Add(-span)
+	for _, l := range n.Lines {
+		if l.Sched() == nil || l.Paused {
+			continue
+		}
+		// Thin out frequent lines so a few days do not become thousands
+		// of trips; the seeded past only has to look lived in.
+		step := time.Duration(0)
+		for t := l.Sched().Next(start); t.Before(now.Add(-time.Minute)); t = l.Sched().Next(t.Add(step)) {
+			queue = append(queue, due{l, t, "schedule"})
+			if step == 0 {
+				step = max(l.Sched().Next(t).Sub(t)*4, 0) // every fifth departure
+			}
+		}
+	}
+	for len(queue) > 0 {
+		best := 0
+		for i := range queue {
+			if queue[i].at.Before(queue[best].at) {
+				best = i
+			}
+		}
+		d := queue[best]
+		queue = append(queue[:best], queue[best+1:]...)
+		t := simulate(d.line, d.at, d.trigger, h.NextNumber(d.line.ID), rng)
+		if !t.Finished.Before(now) {
+			continue
+		}
+		_ = h.Add(t)
+		if t.Status == history.OK {
+			for _, f := range n.Followers(d.line.ID) {
+				if !f.Paused {
+					queue = append(queue, due{f, t.Finished, "follow:" + d.line.ID})
+				}
+			}
+		}
+	}
+}
+
+// simulate produces a finished trip the way the scheduler would.
+func simulate(l *config.Line, at time.Time, trigger string, num int, rng *rand.Rand) *history.Trip {
+	t := &history.Trip{ID: fmt.Sprintf("%s-%d", l.ID, num), Line: l.ID, Number: num, Trigger: trigger, Due: at, Status: history.OK}
+	delay := time.Duration(rng.IntN(1500)) * time.Millisecond
+	t.Started = at.Add(delay)
+	ends := map[string]time.Time{}
+	status := map[string]string{}
+	for _, st := range l.Order() {
+		stop := &history.Stop{Station: st.ID, AllowFailure: st.AllowFailure}
+		t.Stops = append(t.Stops, stop)
+		begin := t.Started
+		blocked := false
+		for _, a := range st.After {
+			if ends[a].After(begin) {
+				begin = ends[a]
+			}
+			if s := status[a]; s == history.Skipped || s == history.Failed && !l.Station(a).AllowFailure {
+				blocked = true
+			}
+		}
+		if blocked {
+			stop.Status = history.Skipped
+			status[st.ID] = history.Skipped
+			ends[st.ID] = begin
+			continue
+		}
+		p := lookup(st.ID)
+		stop.Started = begin
+		cur := begin
+		for a := 1; ; a++ {
+			d := duration(p.mean, rng.NormFloat64())
+			att := &history.Attempt{N: a, Started: cur, Finished: cur.Add(d)}
+			stop.Attempts = append(stop.Attempts, att)
+			cur = att.Finished
+			if rng.Float64() >= p.fail {
+				att.Output = "done\n"
+				stop.Status = history.OK
+				break
+			}
+			att.Exit = 1
+			att.Output = "error: " + failures[rng.IntN(len(failures))] + "\n"
+			if a > *st.Retries {
+				stop.Status = history.Failed
+				break
+			}
+			cur = cur.Add(time.Duration(st.Backoff) << (a - 1))
+		}
+		stop.Finished = cur
+		ends[st.ID] = cur
+		status[st.ID] = stop.Status
+		if stop.Status == history.Failed && !st.AllowFailure {
+			t.Status = history.Failed
+		}
+	}
+	t.Finished = t.Started
+	for _, e := range ends {
+		if e.After(t.Finished) {
+			t.Finished = e
+		}
+	}
+	return t
 }
