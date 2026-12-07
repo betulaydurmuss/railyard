@@ -10,6 +10,7 @@
   const PAGES = {
     map: { render: mapPage, live: true },
     board: { render: boardPage, live: true },
+    status: { render: statusPage, live: true },
   };
 
   const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
@@ -323,6 +324,37 @@
     return { html };
   }
 
+  /* ---------- service status page ---------- */
+  async function statusPage() {
+    const rows = await api("/api/status");
+    const list = rows.map((r) => {
+      const l = lineById(r.line);
+      const s = r.stats;
+      const lv = LEVEL[s.level] || "halt";
+      const dark = Y.light(l.color) ? " dark-text" : "";
+      let detail = "";
+      if (s.level === "suspended") detail = "Line suspended. Departures by hand only.";
+      else if (!s.trips) detail = "No trips yet.";
+      else {
+        const bits = [];
+        if (s.failed) bits.push(`${s.failed} failed`);
+        if (s.retried) bits.push(`${s.retried} needed a retry`);
+        if (s.skipped) bits.push(`${s.skipped} did not run`);
+        const worst = (s.stations || []).slice().sort((a, b) => b.failures - a.failures)[0];
+        if (worst && worst.failures) bits.push(`most failures at ${stationName(r.line, worst.station)}`);
+        detail = (bits.join(", ") || "Every trip arrived") + `. Typical journey ${dur(s.p50)}.`;
+      }
+      return `<a class="status-row" href="#/line/${encodeURIComponent(r.line)}">` +
+        `<span class="status-name${dark}" data-bg="${esc(l.color)}">${esc(l.name)}</span>` +
+        `<span class="status-level ${lv}">${esc(cap(s.level))}</span>` +
+        `<span class="status-detail"><span>${esc(detail)}</span>${Y.ticks(r.recent)}</span>` +
+        `<span class="status-rate"><b>${s.ok + s.failed ? pct(s.rate) : "-"}</b><small>arrived, last ${s.trips}</small></span></a>`;
+    });
+    const good = rows.filter((r) => r.stats.level === "good service").length;
+    const html = heading("Service status", `${good} of ${rows.length} lines running a good service. Status reads the last ${20} trips of each line.`) +
+      `<div class="status-list">${list.join("")}</div>`;
+    return { html };
+  }
   /* ---------- tooltips ---------- */
   const tip = $("#tip");
   document.addEventListener("mouseover", (e) => {

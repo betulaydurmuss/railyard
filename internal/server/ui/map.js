@@ -188,5 +188,15 @@
     </div>`;
   }
 
-  window.Yard = { esc, dur, hhmm, hhmmss, light, departs, networkMap, mapKey, clip };
+  /* ---------- tick strip ---------- */
+
+  function ticks(trips, big) {
+    const cells = trips.slice().reverse().map((t) => {
+      const cls = t.status === "ok" && t.retried ? "retried" : t.status;
+      return `<i class="${esc(cls)}" data-tip="${esc(t.id + " · " + t.status + (t.retried ? ", retried" : "") + " · " + hhmm(t.due))}"></i>`;
+    });
+    return `<span class="ticks${big ? " big" : ""}">${cells.join("")}</span>`;
+  }
+
+  window.Yard = { esc, dur, hhmm, hhmmss, light, departs, networkMap, mapKey, ticks, clip };
 })();
