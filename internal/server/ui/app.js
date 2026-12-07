@@ -322,7 +322,7 @@
   async function boardPage() {
     const b = await api("/api/board?n=14");
     const html = heading("Departures", "Scheduled departures across the network, the trains in service now and everything that has arrived.") +
-      `<div class="grid grid-2"><div class="stack">${departuresBoard(b.departures, "Departures")}${inServiceBoard(b.in_service)}</div>` +
+      `<div class="grid grid-2"><div class="stack">${inServiceBoard(b.in_service)}${departuresBoard(b.departures, "Departures")}</div>` +
       `${arrivalsBoard(b.arrivals, "Arrivals")}</div>`;
     return { html };
   }
