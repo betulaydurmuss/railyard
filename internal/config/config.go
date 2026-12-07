@@ -417,3 +417,23 @@ func (l *Line) Station(id string) *Station {
 	}
 	return nil
 }
+
+// Tracks assigns each station a depth (the longest chain of waits before
+// it) and a lane within that depth, for drawing the line as a map.
+func (l *Line) Tracks() map[string][2]int {
+	depth := map[string]int{}
+	lanes := map[int]int{}
+	out := map[string][2]int{}
+	for _, s := range l.order {
+		d := 0
+		for _, a := range s.After {
+			if depth[a]+1 > d {
+				d = depth[a] + 1
+			}
+		}
+		depth[s.ID] = d
+		out[s.ID] = [2]int{d, lanes[d]}
+		lanes[d]++
+	}
+	return out
+}
