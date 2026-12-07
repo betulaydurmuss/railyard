@@ -64,6 +64,13 @@ func (e Exec) Run(ctx context.Context, j Job, out io.Writer) Result {
 	cmd.Env = environ(j)
 	cmd.Stdout = out
 	cmd.Stderr = out
+	setGroup(cmd)
+	cmd.Cancel = func() error { return stop(cmd) }
+	grace := e.Grace
+	if grace <= 0 {
+		grace = 5 * time.Second
+	}
+	cmd.WaitDelay = grace
 	err := cmd.Run()
 	res := Result{Exit: exitCode(cmd, err)}
 	switch {
