@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -128,4 +129,55 @@ func environ(j Job) []string {
 		"RAILYARD_STATION="+j.Station,
 		fmt.Sprintf("RAILYARD_ATTEMPT=%d", j.Attempt),
 	)
+}
+
+// Tail keeps the last Max bytes written to it. It is safe for concurrent
+// use, so a run can be read while it is still writing.
+type Tail struct {
+	Max int
+
+	mu      sync.Mutex
+	buf     []byte
+	dropped int64
+}
+
+// DefaultTail is how much output is kept per attempt.
+const DefaultTail = 64 << 10
+
+func (t *Tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	max := t.Max
+	if max <= 0 {
+		max = DefaultTail
+	}
+	n := len(p)
+	if len(p) >= max {
+		t.dropped += int64(len(t.buf) + len(p) - max)
+		t.buf = append(t.buf[:0], p[len(p)-max:]...)
+		return n, nil
+	}
+	if over := len(t.buf) + len(p) - max; over > 0 {
+		t.dropped += int64(over)
+		t.buf = append(t.buf[:0], t.buf[over:]...)
+	}
+	t.buf = append(t.buf, p...)
+	return n, nil
+}
+
+// String returns what is kept, prefixed with a note when output was cut.
+func (t *Tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.dropped > 0 {
+		return fmt.Sprintf("[%d earlier bytes not kept]\n%s", t.dropped, t.buf)
+	}
+	return string(t.buf)
+}
+
+// Len is the number of bytes kept.
+func (t *Tail) Len() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.buf)
 }
