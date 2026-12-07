@@ -269,10 +269,10 @@ func watch(ctx context.Context, sc *sched.Scheduler, events <-chan sched.Event, 
 				took = st.Finished.Sub(st.Started).Round(time.Millisecond).String()
 			}
 			extra := ""
-			if n := len(st.Attempts); n > 1 && st.Status != history.Retrying {
+			if n := len(st.Attempts); n > 1 && history.Done(st.Status) {
 				extra = fmt.Sprintf(" after %d attempts", n)
 			}
-			fmt.Fprintf(w, "%-10s %-9s %-20s %s%s\n", t.Line, "["+st.Status+"]", st.Station, took, extra)
+			fmt.Fprintf(w, "%-12s %-11s %-20s %s%s\n", t.Line, "["+st.Status+"]", st.Station, took, extra)
 			if verbose && history.Done(st.Status) && st.Status != history.Skipped {
 				if out, ok := sc.Output(t.ID, st.Station); ok && out != "" {
 					for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -283,7 +283,7 @@ func watch(ctx context.Context, sc *sched.Scheduler, events <-chan sched.Event, 
 		}
 		if history.Done(t.Status) {
 			arrived++
-			fmt.Fprintf(w, "%-10s arrived %s in %s\n", t.Line, t.Status, t.Duration(t.Finished).Round(time.Millisecond))
+			fmt.Fprintf(w, "%-12s arrived %s in %s\n", t.Line, t.Status, t.Duration(t.Finished).Round(time.Millisecond))
 			if t.Status != history.OK {
 				failed++
 				// Lines after a failed one will not depart.
