@@ -50,6 +50,9 @@ var macros = map[string]string{
 	"@hourly":   "0 * * * *",
 }
 
+// MinEvery is the shortest interval "@every" accepts.
+const MinEvery = time.Second
+
 // Parse reads an expression. Times are interpreted in loc; nil means UTC.
 func Parse(expr string, loc *time.Location) (Schedule, error) {
 	if loc == nil {
@@ -58,6 +61,16 @@ func Parse(expr string, loc *time.Location) (Schedule, error) {
 	src := strings.TrimSpace(expr)
 	if src == "" {
 		return nil, errors.New("empty schedule")
+	}
+	if rest, ok := strings.CutPrefix(src, "@every "); ok {
+		d, err := time.ParseDuration(strings.TrimSpace(rest))
+		if err != nil {
+			return nil, fmt.Errorf("@every: %w", err)
+		}
+		if d < MinEvery {
+			return nil, fmt.Errorf("@every %s: shorter than %s", d, MinEvery)
+		}
+		return Every{D: d}, nil
 	}
 	body := src
 	if m, ok := macros[strings.ToLower(src)]; ok {
@@ -219,4 +232,18 @@ func (s *Spec) Next(after time.Time) time.Time {
 		return t.In(orig)
 	}
 	return time.Time{}
+}
+
+// Every runs at a fixed interval, aligned to multiples of D since the
+// Unix epoch so that restarts keep the same rhythm.
+type Every struct{ D time.Duration }
+
+func (e Every) String() string { return "@every " + e.D.String() }
+
+// Next returns the first multiple of D after the given time.
+func (e Every) Next(after time.Time) time.Time {
+	n := after.UnixNano()
+	d := int64(e.D)
+	next := (n/d + 1) * d
+	return time.Unix(0, next).In(after.Location())
 }
