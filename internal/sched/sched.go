@@ -488,6 +488,64 @@ func (s *Scheduler) Trip(id string) *history.Trip {
 	return s.hist.Get(id)
 }
 
+// Departure is an upcoming scheduled or queued trip.
+type Departure struct {
+	Line    string    `json:"line"`
+	Due     time.Time `json:"due"`
+	Trigger string    `json:"trigger"`
+	// Queued departures leave when the trip in service arrives.
+	Queued bool `json:"queued,omitempty"`
+	Paused bool `json:"paused,omitempty"`
+}
+
+// Departures lists the next n departures across the network: queued ones
+// first, then scheduled ones in time order. Suspended lines are included
+// and marked, the way a board shows a cancelled service.
+func (s *Scheduler) Departures(n int) []Departure {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var out []Departure
+	for _, l := range s.net.Lines {
+		for _, q := range s.queued[l.ID] {
+			out = append(out, Departure{Line: l.ID, Due: q.due, Trigger: q.trigger, Queued: true})
+		}
+	}
+	var sched []Departure
+	for _, l := range s.net.Lines {
+		if l.Sched() == nil {
+			continue
+		}
+		t, ok := s.next[l.ID]
+		if !ok {
+			t = l.Sched().Next(now)
+		}
+		for i := 0; i < n && !t.IsZero(); i++ {
+			sched = append(sched, Departure{Line: l.ID, Due: t, Trigger: BySchedule, Paused: s.paused[l.ID]})
+			t = l.Sched().Next(t)
+		}
+	}
+	sort.SliceStable(sched, func(i, j int) bool { return sched[i].Due.Before(sched[j].Due) })
+	out = append(out, sched...)
+	if n > 0 && len(out) > n {
+		out = out[:n]
+	}
+	return out
+}
+
+// Next is a line's next scheduled departure, zero if it has no schedule.
+func (s *Scheduler) Next(line string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.next[line]; ok {
+		return t
+	}
+	if l := s.net.Line(line); l != nil && l.Sched() != nil {
+		return l.Sched().Next(s.now())
+	}
+	return time.Time{}
+}
+
 // Queued is how many departures wait behind a line's running trip.
 func (s *Scheduler) Queued(line string) int {
 	s.mu.Lock()
