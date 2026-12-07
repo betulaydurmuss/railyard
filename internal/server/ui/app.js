@@ -1,0 +1,320 @@
+/* railyard panel: routing, data, live updates and the pages. */
+(function () {
+  "use strict";
+
+  const Y = window.Yard;
+  const esc = Y.esc, dur = Y.dur;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const pageEl = $("#page");
+
+  const PAGES = {
+    map: { render: mapPage, live: true },
+  };
+
+  const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
+
+  /* ---------- token and API ---------- */
+  const params = new URLSearchParams(location.search);
+  let token = "";
+  try {
+    if (params.get("token")) sessionStorage.setItem("railyard-token", params.get("token"));
+    token = sessionStorage.getItem("railyard-token") || "";
+  } catch (e) {
+    token = params.get("token") || "";
+  }
+  const auth = () => (token ? { Authorization: "Bearer " + token } : {});
+
+  async function request(method, path, asText) {
+    const headers = auth();
+    if (method !== "GET") headers["X-Railyard-Action"] = "1";
+    const res = await fetch(path, { method, headers });
+    if (!res.ok) {
+      let msg = res.status + " " + res.statusText;
+      try { msg = (await res.json()).error || msg; } catch (e) { /* not JSON */ }
+      throw new Error(msg);
+    }
+    return asText ? res.text() : res.json();
+  }
+  const api = (p) => request("GET", p);
+
+  /* ---------- small helpers ---------- */
+  const lineById = (id) => (state.net ? state.net.lines.find((l) => l.id === id) : null);
+  const stationName = (lineId, id) => {
+    const l = lineById(lineId);
+    const s = l && l.stations.find((x) => x.id === id);
+    return s ? s.name : id;
+  };
+  const lineName = (id) => { const l = lineById(id); return l ? l.name : id; };
+  const lineColor = (id) => { const l = lineById(id); return l ? l.color : "#6b6b66"; };
+
+  function bullet(id, tag) {
+    const c = lineColor(id);
+    if (tag) {
+      const dark = Y.light(c) ? " dark-text" : "";
+      return `<a class="bullet tag${dark}" data-bg="${esc(c)}" href="#/line/${encodeURIComponent(id)}"><i></i>${esc(lineName(id))}</a>`;
+    }
+    return `<a class="bullet" data-fg="${esc(c)}" href="#/line/${encodeURIComponent(id)}"><i></i><span class="dark-label">${esc(lineName(id))}</span></a>`;
+  }
+  function sign(status, text) { return `<span class="sign ${esc(status)}">${esc(text || status)}</span>`; }
+  const LEVEL = { "good service": "good", "minor delays": "minor", "severe delays": "severe", "suspended": "halt", "part suspended": "minor", "no service yet": "halt" };
+
+  function until(t) {
+    const s = Math.round((new Date(t).getTime() - Date.now()) / 1000);
+    if (s <= 0) return "Due";
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0");
+    if (s < 86400) return Math.floor(s / 3600) + " h " + String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+    return Math.round(s / 86400) + " days";
+  }
+  function ago(t) {
+    const s = (Date.now() - new Date(t).getTime()) / 1000;
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " days ago";
+  }
+  function trigger(t) {
+    if (t === "schedule") return "timetable";
+    if (t === "manual") return "dispatched by hand";
+    if (t && t.startsWith("follow:")) return "connection from " + lineName(t.slice(7));
+    return t || "";
+  }
+  function pct(x) { return Math.round(x * 100) + "%"; }
+  function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+  // hydrate applies colours and widths through the CSSOM, so the page
+  // needs no inline style attributes under the content security policy.
+  function hydrate(root) {
+    root.querySelectorAll("[data-bg]").forEach((n) => { n.style.background = n.dataset.bg; });
+    root.querySelectorAll("[data-fg]").forEach((n) => { n.style.color = n.dataset.fg; });
+    root.querySelectorAll("[data-line-color]").forEach((n) => { n.style.setProperty("--line", n.dataset.lineColor); });
+    root.querySelectorAll("[data-w]").forEach((n) => { n.style.width = Math.max(0, Math.min(100, Number(n.dataset.w))) + "%"; });
+    root.querySelectorAll(".dark-label").forEach((n) => { n.style.color = "var(--ink)"; });
+    root.querySelectorAll("tr[data-href]").forEach((tr) => {
+      tr.tabIndex = 0;
+      tr.addEventListener("click", (e) => { if (!e.target.closest("a,button")) location.hash = tr.dataset.href; });
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") location.hash = tr.dataset.href; });
+    });
+  }
+
+  function toast(msg, bad) {
+    const t = document.createElement("div");
+    t.className = "toast" + (bad ? " bad" : "");
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3200);
+  }
+
+  async function act(path, done) {
+    try {
+      const r = await request("POST", path);
+      if (done) done(r);
+      refresh(true);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  /* ---------- header ---------- */
+  function tickClock() {
+    const now = new Date();
+    $("#clock").innerHTML = Y.hhmm(now) + `<small>:${String(now.getSeconds()).padStart(2, "0")}</small>`;
+    document.querySelectorAll("[data-due]").forEach((n) => { n.textContent = until(n.dataset.due); });
+    document.querySelectorAll("[data-since]").forEach((n) => {
+      n.textContent = dur((Date.now() - new Date(n.dataset.since).getTime()) * 1e6);
+    });
+  }
+
+  function ticker(msg) {
+    const el = $("#ticker");
+    $("#ticker-msg").textContent = msg;
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  }
+
+  function describe(t) {
+    const who = `${lineName(t.line)} #${t.number}`;
+    const failed = (t.stops || []).filter((s) => s.status === "failed").map((s) => stationName(t.line, s.station));
+    const retrying = (t.stops || []).find((s) => s.status === "retrying");
+    const running = (t.stops || []).filter((s) => s.status === "running").map((s) => stationName(t.line, s.station));
+    switch (t.status) {
+      case "ok": return `${who} arrived${t.retried ? " after a retry" : ""} in ${dur(t.took)}`;
+      case "failed": return `${who} terminated at ${failed.join(", ") || "a station"}`;
+      case "cancelled": return `${who} cancelled${t.note ? ": " + t.note : ""}`;
+      case "skipped": return `${who} did not run: ${t.note || "previous trip still in service"}`;
+      default:
+        if (retrying) return `${who} is retrying at ${stationName(t.line, retrying.station)}`;
+        if (running.length) return `${who} now at ${running.join(" and ")}`;
+        return `${who} departed, ${trigger(t.trigger)}`;
+    }
+  }
+
+  /* ---------- router ---------- */
+  function parse() {
+    const h = location.hash.replace(/^#\/?/, "");
+    const [name, ...rest] = h.split("/");
+    const arg = rest.length ? decodeURIComponent(rest.join("/")) : "";
+    return PAGES[name] ? { name, arg } : { name: "map", arg: "" };
+  }
+
+  async function render(quiet) {
+    const route = parse();
+    const changed = !state.route || state.route.name !== route.name || state.route.arg !== route.arg;
+    state.route = route;
+    const seq = ++state.seq;
+    document.querySelectorAll(".platforms a").forEach((a) => {
+      const on = a.dataset.page === route.name || (route.name === "line" && a.dataset.page === "map") || (route.name === "trip" && a.dataset.page === "board");
+      a.classList.toggle("on", on);
+    });
+    if (changed && !quiet) {
+      pageEl.innerHTML = `<div class="loading">Loading</div>`;
+      state.tripStation = null;
+      state.tripAttempt = null;
+    }
+    try {
+      state.net = await api("/api/network");
+      const out = await PAGES[route.name].render(route.arg);
+      if (seq !== state.seq) return;
+      const y = window.scrollY;
+      pageEl.innerHTML = out.html;
+      hydrate(pageEl);
+      if (out.after) out.after();
+      if (quiet) window.scrollTo(0, y);
+      tickClock();
+    } catch (e) {
+      if (seq !== state.seq) return;
+      const n = $("#tpl-error").content.cloneNode(true);
+      n.querySelector(".closed-msg").textContent = e.message;
+      pageEl.innerHTML = "";
+      pageEl.appendChild(n);
+    }
+  }
+
+  /* ---------- page heading ---------- */
+
+  function heading(title, text, extra) {
+    return `<div class="heading"><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}<span class="spacer"></span>${extra || ""}</div>`;
+  }
+
+  /* ---------- network map page ---------- */
+  async function mapPage() {
+    const board = await api("/api/board?n=6");
+    const net = state.net;
+    const running = net.lines.filter((l) => l.in_service).length;
+    const severe = net.lines.filter((l) => l.level === "severe delays").length;
+    const stations = net.lines.reduce((a, l) => a + l.stations.length, 0);
+    const html = heading("Network map",
+      `${net.lines.length} lines, ${stations} stations. ${running ? running + " in service now." : "No trains in service."}${severe ? ` <b>${severe} with severe delays.</b>` : ""}`) +
+      `<section class="panel"><div class="map-wrap">${Y.networkMap(net)}</div>${Y.mapKey()}</section>` +
+      `<div class="grid grid-even" id="map-boards">${departuresBoard(board.departures, "Next departures")}${arrivalsBoard(board.arrivals, "Latest arrivals")}</div>`;
+    return {
+      html,
+      after() {
+        $("#map-boards").classList.add("spaced");
+        pageEl.querySelectorAll(".map .stop").forEach((g) => {
+          const go = () => { location.hash = "#/line/" + encodeURIComponent(g.dataset.line); };
+          g.addEventListener("click", go);
+          g.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+          const l = lineById(g.dataset.line);
+          const s = l.stations.find((x) => x.id === g.dataset.station);
+          const st = l.in_service && l.in_service.stops.find((x) => x.station === s.id);
+          g.dataset.tip = `<b>${esc(s.name)}</b>${esc(l.name)} line<br><code>${esc(Y.clip(s.command, 60))}</code>` +
+            (st ? `<br>now: ${esc(st.status)}` : l.last && (l.last.failed || []).includes(s.id) ? "<br>failed on the last trip" : "");
+        });
+      },
+    };
+  }
+
+  /* ---------- boards ---------- */
+  function departuresBoard(deps, title) {
+    const rows = deps.map((d) => {
+      const l = lineById(d.line);
+      const calling = l ? l.stations.map((s) => s.name).join(", ") : "";
+      let expected = `<span data-due="${esc(d.due)}">${esc(until(d.due))}</span>`;
+      if (d.queued) expected = `<span class="dim">Queued</span>`;
+      if (d.paused) expected = `<span class="bad">Suspended</span>`;
+      return `<tr data-href="#/line/${encodeURIComponent(d.line)}"><td class="board-time">${d.queued ? "--:--" : Y.hhmm(d.due)}</td>` +
+        `<td><span class="dot" data-bg="${esc(lineColor(d.line))}"></span>${esc(lineName(d.line))}<span class="calling">Calling at ${esc(calling)}</span></td>` +
+        `<td class="num">${expected}</td></tr>`;
+    });
+    return `<section class="board"><h2>${esc(title)}<span class="count">${deps.length}</span></h2>` +
+      (rows.length ? `<table><thead><tr><th>Time</th><th>Line</th><th class="num">Expected</th></tr></thead><tbody>${rows.join("")}</tbody></table>`
+        : `<div class="empty">No scheduled departures</div>`) + `</section>`;
+  }
+
+  function arrivalText(t) {
+    switch (t.status) {
+      case "ok": return t.retried ? `<span class="good">Arrived</span> <span class="dim">retried</span>` : `<span class="good">Arrived</span>`;
+      case "failed": return `<span class="bad">Terminated at ${esc((t.failed || []).map((s) => stationName(t.line, s)).join(", "))}</span>`;
+      case "cancelled": return `<span class="bad">Cancelled</span>`;
+      case "skipped": return `<span class="dim">Did not run</span>`;
+      default: return esc(t.status);
+    }
+  }
+
+  function arrivalsBoard(trips, title) {
+    const rows = trips.map((t) => `<tr data-href="#/trip/${encodeURIComponent(t.id)}">` +
+      `<td class="board-time">${Y.hhmm(t.finished || t.due)}</td>` +
+      `<td><span class="dot" data-bg="${esc(lineColor(t.line))}"></span>${esc(lineName(t.line))} <span class="dim">#${t.number}</span>` +
+      `<span class="calling">${esc(trigger(t.trigger))}</span></td>` +
+      `<td>${arrivalText(t)}</td><td class="num hide-sm">${t.status === "skipped" ? "" : esc(dur(t.took))}</td></tr>`);
+    return `<section class="board"><h2>${esc(title)}<span class="count">${trips.length}</span></h2>` +
+      (rows.length ? `<table><thead><tr><th>Time</th><th>Line</th><th>Status</th><th class="num hide-sm">Took</th></tr></thead><tbody>${rows.join("")}</tbody></table>`
+        : `<div class="empty">Nothing has arrived yet</div>`) + `</section>`;
+  }
+
+  function inServiceBoard(trips) {
+    const rows = trips.map((t) => {
+      const l = lineById(t.line);
+      const p50 = l && l.last ? l.last.took : 0;
+      const sofar = (Date.now() - new Date(t.started).getTime()) * 1e6;
+      const w = p50 ? Math.min(96, (sofar / p50) * 100) : 50;
+      return `<tr data-href="#/trip/${encodeURIComponent(t.id)}"><td class="board-time">${Y.hhmm(t.started)}</td>` +
+        `<td><span class="dot" data-bg="${esc(lineColor(t.line))}"></span>${esc(lineName(t.line))} <span class="dim">#${t.number}</span>` +
+        `<span class="progress"><span data-w="${w.toFixed(0)}"></span></span></td>` +
+        `<td class="num"><span class="blink">&#9654;</span> <span data-since="${esc(t.started)}">${esc(dur(t.took))}</span></td></tr>`;
+    });
+    return `<section class="board"><h2>In service<span class="count">${trips.length}</span></h2>` +
+      (rows.length ? `<table><thead><tr><th>Left</th><th>Line</th><th class="num">Running</th></tr></thead><tbody>${rows.join("")}</tbody></table>`
+        : `<div class="empty">No trains in service</div>`) + `</section>`;
+  }
+
+  /* ---------- tooltips ---------- */
+  const tip = $("#tip");
+  document.addEventListener("mouseover", (e) => {
+    const n = e.target.closest("[data-tip]");
+    if (!n) { tip.hidden = true; return; }
+    tip.innerHTML = n.dataset.tip;
+    tip.hidden = false;
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (tip.hidden) return;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX + 14, y = e.clientY + 14;
+    if (x + w > window.innerWidth - 8) x = e.clientX - w - 14;
+    if (y + h > window.innerHeight - 8) y = e.clientY - h - 14;
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  });
+
+  /* ---------- start ---------- */
+  async function start() {
+    try {
+      state.meta = await api("/api/meta");
+      $("#yard-name").textContent = state.meta.name;
+      $("#yard-sub").textContent = state.meta.mode === "demo" ? "demo network: nothing really runs" : state.meta.config;
+      $("#foot-mode").textContent = state.meta.mode === "demo" ? "Demo mode" : "Config " + state.meta.config;
+      $("#foot-tz").textContent = "Timetables in " + state.meta.timezone + ", shown in your local time";
+      $("#foot-version").textContent = "railyard " + state.meta.version + (state.meta.read_only ? " · read-only panel" : "");
+      document.title = state.meta.name + " · railyard";
+      $("#ticker-msg").textContent = "All lines are shown on the network map";
+    } catch (e) { /* the page render reports it */ }
+    window.addEventListener("hashchange", () => render(false));
+    setInterval(tickClock, 1000);
+    setInterval(() => { if (state.route && state.route.name === "graph") render(true); }, 30000);
+    tickClock();
+    await render(false);
+  }
+  start();
+})();
