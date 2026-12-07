@@ -269,16 +269,12 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	now := s.opt.Now()
 	var rows []StatusRow
 	for _, l := range s.opt.Sched.Network().Lines {
-		ts := s.opt.History.Line(l.ID, 0)
+		ts := s.opt.History.Line(l.ID, history.Window)
 		st := history.Stats(ts)
 		if s.opt.Sched.Paused(l.ID) {
 			st.Level = history.Suspended
 		}
-		recent := ts
-		if len(recent) > history.Window {
-			recent = recent[:history.Window]
-		}
-		rows = append(rows, StatusRow{Line: l.ID, Stats: st, Recent: briefs(recent, now)})
+		rows = append(rows, StatusRow{Line: l.ID, Stats: st, Recent: briefs(ts, now)})
 	}
 	writeJSON(w, http.StatusOK, rows)
 }
