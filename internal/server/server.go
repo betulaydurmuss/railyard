@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -46,6 +47,11 @@ type Server struct {
 	mux *http.ServeMux
 }
 
+// ActionHeader must be present on every request that changes something.
+// Browsers cannot add it to a cross-site form or image request, so a page
+// elsewhere cannot make the panel act.
+const ActionHeader = "X-Railyard-Action"
+
 // New wires the routes.
 func New(opt Options) *Server {
 	if opt.Heartbeat <= 0 {
@@ -69,6 +75,10 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/trips/{id}/output/{station}", s.guard(s.output))
 	s.mux.Handle("GET /api/timeline", s.guard(s.timeline))
 	s.mux.Handle("GET /api/stream", s.guard(s.stream))
+	s.mux.Handle("POST /api/lines/{id}/dispatch", s.guard(s.action(s.dispatch)))
+	s.mux.Handle("POST /api/lines/{id}/pause", s.guard(s.action(s.pause(true))))
+	s.mux.Handle("POST /api/lines/{id}/resume", s.guard(s.action(s.pause(false))))
+	s.mux.Handle("POST /api/trips/{id}/cancel", s.guard(s.action(s.cancel)))
 	s.mux.Handle("GET /", uiHandler())
 	return s
 }
@@ -102,6 +112,16 @@ func (s *Server) guard(h http.HandlerFunc) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		h(w, r)
 	})
+}
+
+func (s *Server) action(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(ActionHeader) == "" {
+			writeError(w, http.StatusForbidden, "missing "+ActionHeader+" header")
+			return
+		}
+		h(w, r)
+	}
 }
 
 // LineView is a line as the panel draws it.
@@ -380,6 +400,38 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
 		To   time.Time `json:"to"`
 		Runs []Run     `json:"runs"`
 	}{since, now, runs})
+}
+
+func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
+	t, err := s.opt.Sched.Dispatch(r.PathValue("id"))
+	switch {
+	case errors.Is(err, sched.ErrNoLine):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+	case t == nil:
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+	default:
+		writeJSON(w, http.StatusAccepted, brief(t, s.opt.Now()))
+	}
+}
+
+func (s *Server) pause(paused bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.opt.Sched.Pause(r.PathValue("id"), paused); err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"paused": paused})
+	}
+}
+
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
+	if err := s.opt.Sched.Cancel(r.PathValue("id")); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "cancelling"})
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
