@@ -9,6 +9,7 @@
 
   const PAGES = {
     map: { render: mapPage, live: true },
+    board: { render: boardPage, live: true },
   };
 
   const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
@@ -278,6 +279,15 @@
     return `<section class="board"><h2>In service<span class="count">${trips.length}</span></h2>` +
       (rows.length ? `<table><thead><tr><th>Left</th><th>Line</th><th class="num">Running</th></tr></thead><tbody>${rows.join("")}</tbody></table>`
         : `<div class="empty">No trains in service</div>`) + `</section>`;
+  }
+
+  /* ---------- departures page ---------- */
+  async function boardPage() {
+    const b = await api("/api/board?n=14");
+    const html = heading("Departures", "Scheduled departures across the network, the trains in service now and everything that has arrived.") +
+      `<div class="grid grid-2"><div class="stack">${departuresBoard(b.departures, "Departures")}${inServiceBoard(b.in_service)}</div>` +
+      `${arrivalsBoard(b.arrivals, "Arrivals")}</div>`;
+    return { html };
   }
 
   /* ---------- tooltips ---------- */
