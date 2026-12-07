@@ -1,0 +1,19 @@
+{
+  "name": "home lab",
+  "timezone": "Europe/Istanbul",
+  "max_parallel": 2,
+  "defaults": {"timeout": "2m", "retries": 1, "backoff": "1s"},
+  "lines": [
+    {"id": "hello", "name": "Hello", "schedule": "@every 30s", "stations": [
+      {"id": "greet", "run": ["go", "version"]},
+      {"id": "env", "run": ["go", "env", "GOOS"], "after": ["greet"]},
+      {"id": "arch", "run": ["go", "env", "GOARCH"], "after": ["greet"]}
+    ]},
+    {"id": "after-hello", "name": "After hello", "follows": ["hello"], "stations": [
+      {"id": "goroot", "run": ["go", "env", "GOROOT"], "timeout": "30s"}
+    ]},
+    {"id": "nightly", "schedule": "30 2 * * mon-fri", "stations": [
+      {"id": "fail", "run": ["go", "tool", "no-such-tool"], "retries": 0}
+    ]}
+  ]
+}
