@@ -194,6 +194,11 @@ func (s *Scheduler) Dispatch(line string) (*history.Trip, error) {
 // departLocked starts a trip, queues it or records it as skipped.
 func (s *Scheduler) departLocked(l *config.Line, trigger string, due time.Time) *history.Trip {
 	if s.active[l.ID] != nil {
+		if l.Overlap == "queue" && len(s.queued[l.ID]) < MaxQueue {
+			s.queued[l.ID] = append(s.queued[l.ID], departure{trigger, due})
+			s.publishLocked(Event{Kind: "line", Line: l.ID})
+			return nil
+		}
 		t := s.newTrip(l, trigger, due)
 		t.Status, t.Note = history.Skipped, "previous trip still in service"
 		for _, st := range t.Stops {
@@ -396,6 +401,10 @@ func (s *Scheduler) finish(ctx context.Context, l *config.Line, sv *service) {
 	if s.ctx.Err() != nil {
 		return
 	}
+	if q := s.queued[l.ID]; len(q) > 0 {
+		s.queued[l.ID] = q[1:]
+		s.departLocked(l, q[0].trigger, q[0].due)
+	}
 }
 
 // Active returns the trips in service.
@@ -432,6 +441,13 @@ func (s *Scheduler) Trip(id string) *history.Trip {
 	}
 	s.mu.Unlock()
 	return s.hist.Get(id)
+}
+
+// Queued is how many departures wait behind a line's running trip.
+func (s *Scheduler) Queued(line string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queued[line])
 }
 
 // Subscribe returns a channel of events and a function that ends the
