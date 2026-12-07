@@ -243,6 +243,48 @@ button { font: inherit; }
 .btn:disabled { opacity: .45; cursor: not-allowed; background: var(--panel); color: var(--ink); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* ---------- network map ---------- */
+.map-wrap { position: relative; overflow-x: auto; }
+.map { display: block; min-width: 760px; width: 100%; height: auto; }
+.map .ground { fill: var(--panel); }
+.map .lane-label { font: 700 13px var(--sans); fill: var(--ink); }
+.map .lane-sub { font: 12px var(--sans); fill: var(--ink-3); }
+.map .track { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.map .track.paused { stroke-dasharray: 2 13; }
+.map .link { fill: none; stroke: var(--ink); stroke-width: 3; stroke-dasharray: 1 7; stroke-linecap: round; }
+.map .stop circle { fill: #fff; stroke: var(--ink); stroke-width: 3.5; }
+.map .stop text { font: 600 12.5px var(--sans); fill: var(--ink); }
+.map .stop.st-failed circle { stroke: var(--severe); fill: #fff; }
+.map .stop.st-failed .x { stroke: var(--severe); stroke-width: 3; }
+.map .stop.st-skipped circle { stroke: var(--halt); stroke-dasharray: 3 3; }
+.map .stop.st-retrying circle, .map .stop.st-running circle { stroke: var(--run); }
+.map .stop.st-retrying circle { stroke: var(--minor); }
+.map .stop:hover circle { stroke-width: 5; }
+.map .stop { cursor: pointer; }
+.map .terminus rect { fill: var(--ink); }
+.map .terminus text { fill: #fff; font: 700 12px var(--sans); }
+.map .train rect { stroke: #fff; stroke-width: 2; }
+.map .train text { fill: #fff; font: 700 10px var(--sans); }
+.map .train { animation: train 1.4s ease-in-out infinite alternate; }
+@keyframes train { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+.map .interchange { fill: #fff; stroke: var(--ink); stroke-width: 3; }
+.map .start-tag { font: 700 11px var(--sans); fill: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; }
+@media (prefers-reduced-motion: reduce) { .map .train { animation: none; } }
+
+.key { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 12px 16px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.key svg { width: 30px; height: 18px; }
+
+/* line diagram on a line page (the strip above the doors) */
+.strip-map { display: block; width: 100%; height: auto; min-width: 640px; }
+.strip-map .track { fill: none; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
+.strip-map .stop circle { fill: #fff; stroke: var(--ink); stroke-width: 4; }
+.strip-map .stop text { font: 700 14px var(--sans); fill: var(--ink); }
+.strip-map .stop text.cmd { font: 11.5px var(--mono); fill: var(--ink-3); }
+.strip-map .stop.st-failed circle { stroke: var(--severe); }
+.strip-map .stop.st-running circle { stroke: var(--run); fill: var(--run); }
+.strip-map .stop.st-ok circle { fill: var(--ink); }
+
 /* ---------- misc ---------- */
 .tip {
   position: fixed;
