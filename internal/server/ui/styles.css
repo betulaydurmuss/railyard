@@ -431,6 +431,50 @@ table.plain tr[data-href]:hover td { background: #fff7cc; }
 .timetable span small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
 .timetable span:first-child { background: var(--yellow); }
 
+/* ---------- trip journey ---------- */
+.journey-list { list-style: none; margin: 0; padding: 6px 0; }
+.journey-list li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; padding: 0 16px; cursor: pointer; }
+.journey-list li:hover, .journey-list li.on { background: #fff7cc; }
+.journey-list .rail { position: relative; }
+.journey-list .rail::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; width: 10px; background: var(--line, var(--ink)); }
+.journey-list li:first-child .rail::before { top: 50%; }
+.journey-list li:last-child .rail::before { bottom: 50%; }
+.journey-list .rail b { position: absolute; left: 6px; top: 50%; margin-top: -11px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 4px solid var(--ink); }
+.journey-list li.st-ok .rail b { background: var(--ink); }
+.journey-list li.st-failed .rail b { border-color: var(--severe); background: var(--severe); }
+.journey-list li.st-running .rail b, .journey-list li.st-retrying .rail b { border-color: var(--run); background: var(--run); animation: flash 1s steps(2) infinite; }
+.journey-list li.st-skipped .rail b, .journey-list li.st-cancelled .rail b { border-style: dashed; border-color: var(--halt); }
+.journey-list .stn { padding: 12px 0; min-width: 0; }
+.journey-list .stn b { display: block; font-size: 16px; }
+.journey-list .stn small { color: var(--ink-3); font-size: 12px; }
+.journey-list .when { padding: 12px 0; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.journey-list .when span { display: block; color: var(--ink-3); font-size: 12px; }
+
+.terminal {
+  background: #121210;
+  color: #e9e6dc;
+  font: 12.5px/1.55 var(--mono);
+  margin: 0;
+  padding: 14px 16px;
+  min-height: 260px;
+  max-height: 560px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.terminal .err { color: #ff8a7a; }
+.terminal .cmd { color: var(--yellow); }
+.attempts { display: flex; gap: 6px; flex-wrap: wrap; }
+.attempts button { border: 1px solid var(--rule); background: var(--panel); border-radius: 3px; font-size: 12px; padding: 2px 8px; cursor: pointer; }
+.attempts button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.trip-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.trip-no { font: 700 34px/1 var(--sans); letter-spacing: -0.02em; }
+.trip-no small { font-size: 15px; color: var(--ink-3); margin-left: 6px; }
+.note { background: #fff7cc; border-left: 6px solid var(--yellow); padding: 10px 14px; font-size: 14px; }
+.note.bad { background: #fde8e6; border-left-color: var(--severe); }
+
 /* ---------- misc ---------- */
 .tip {
   position: fixed;

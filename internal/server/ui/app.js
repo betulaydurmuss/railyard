@@ -13,6 +13,7 @@
     status: { render: statusPage, live: true },
     graph: { render: graphPage, live: false },
     line: { render: linePage, live: true },
+    trip: { render: tripPage, live: true },
   };
 
   const state = { meta: null, net: null, route: null, seq: 0, graphLines: null, graphHours: 6, tripStation: null, tripAttempt: null };
@@ -444,6 +445,72 @@
         b("#resume", () => act(`/api/lines/${encodeURIComponent(id)}/resume`, () => toast("Line resumed")));
       },
     };
+  }
+
+  /* ---------- trip page ---------- */
+  async function tripPage(id) {
+    const t = await api("/api/trips/" + encodeURIComponent(id));
+    const l = lineById(t.line);
+    const running = t.status === "running";
+    if (!state.tripStation || !t.stops.some((s) => s.station === state.tripStation)) {
+      const pick = t.stops.find((s) => s.status === "running" || s.status === "retrying") ||
+        t.stops.find((s) => s.status === "failed") || t.stops.slice().reverse().find((s) => s.attempts && s.attempts.length) || t.stops[0];
+      state.tripStation = pick.station;
+    }
+    const sel = t.stops.find((s) => s.station === state.tripStation);
+    const atts = sel.attempts || [];
+    const live = sel.status === "running" || sel.status === "retrying";
+    const out = atts.length ? await request("GET", `/api/trips/${encodeURIComponent(id)}/output/${encodeURIComponent(sel.station)}`, true) : "";
+    const list = t.stops.map((s) => {
+      const a = s.attempts || [];
+      const last = a[a.length - 1];
+      let when = "";
+      if (s.started) when = `${Y.hhmmss(s.started)}<span>${s.finished ? dur((new Date(s.finished) - new Date(s.started)) * 1e6) : "running"}</span>`;
+      const extra = a.length > 1 ? `${a.length} attempts` : last && last.exit ? `exit ${last.exit}` : s.allow_failure ? "may fail" : "";
+      return `<li class="st-${esc(s.status)}${s.station === sel.station ? " on" : ""}" data-station="${esc(s.station)}" tabindex="0">` +
+        `<span class="rail"><b></b></span><span class="stn"><b>${esc(stationName(t.line, s.station))}</b><small>${sign(s.status)} ${esc(extra)}</small></span>` +
+        `<span class="when">${when}</span></li>`;
+    }).join("");
+    const attBtns = atts.length > 1 ? `<div class="attempts">${atts.map((a) => `<button type="button" class="${a.n === atts.length ? "on" : ""}" disabled>try ${a.n}${a.exit ? ` · exit ${a.exit}` : ""}</button>`).join("")}</div>` : "";
+    const note = t.note ? `<div class="note${t.status === "cancelled" ? " bad" : ""}">${esc(t.note)}</div>` : "";
+    const failed = t.stops.filter((s) => s.status === "failed");
+    const fnote = failed.length ? `<div class="note bad">Terminated at ${esc(failed.map((s) => stationName(t.line, s.station)).join(", "))}. Stations after it did not run.</div>` : "";
+    const took = t.started ? (running ? `<span data-since="${esc(t.started)}">${dur((Date.now() - new Date(t.started)) * 1e6)}</span>` : dur((new Date(t.finished) - new Date(t.started)) * 1e6)) : "-";
+    const ro = state.meta && state.meta.read_only;
+    const html = `<div class="heading"><div class="trip-head"><span class="trip-no">#${t.number}<small>${esc(t.id)}</small></span>${bullet(t.line, true)}${sign(t.status === "ok" && atts && t.stops.some((s) => (s.attempts || []).length > 1) ? "minor" : t.status, t.status)}</div><span class="spacer"></span>` +
+      (running ? `<button type="button" class="btn stop" id="cancel"${ro ? " disabled" : ""}>Cancel trip</button>` : `<a class="btn" href="#/line/${encodeURIComponent(t.line)}">Line page</a>`) + `</div>` +
+      `<section class="panel"><div class="figures">
+        <div class="figure"><small>Departed by</small><b class="mono">${esc(t.trigger.replace("follow:", "→ "))}</b><em>${esc(trigger(t.trigger))}</em></div>
+        <div class="figure"><small>Due</small><b>${Y.hhmmss(t.due)}</b><em>${esc(new Date(t.due).toDateString())}</em></div>
+        <div class="figure"><small>Left</small><b>${t.started ? Y.hhmmss(t.started) : "-"}</b><em>${t.started ? dur(Math.max(0, new Date(t.started) - new Date(t.due)) * 1e6) + " late" : "did not leave"}</em></div>
+        <div class="figure"><small>Journey</small><b>${took}</b><em>${t.finished ? "arrived " + Y.hhmmss(t.finished) : running ? "in service" : ""}</em></div>
+      </div></section>${note}${fnote}` +
+      `<div class="grid grid-2 spaced"><section class="panel" data-line-color="${esc(l ? l.color : "#151515")}"><h2>Journey</h2><ul class="journey-list" data-line-color="${esc(l ? l.color : "#151515")}">${list}</ul></section>` +
+      `<section class="panel"><div class="panel-head">${esc(stationName(t.line, sel.station))}<span class="muted mono">${esc(l ? Y.clip((l.stations.find((x) => x.id === sel.station) || {}).command, 48) : "")}</span><span class="spacer"></span>${attBtns}</div>` +
+      `<pre class="terminal" id="term">${colorize(out) || (live ? "waiting for output" : sel.status === "skipped" ? "did not run: a station before it failed" : "no output")}</pre></section></div>`;
+    return {
+      html,
+      after() {
+        pageEl.querySelectorAll(".journey-list li").forEach((li) => {
+          const pick = () => { state.tripStation = li.dataset.station; render(true); };
+          li.addEventListener("click", pick);
+          li.addEventListener("keydown", (e) => { if (e.key === "Enter") pick(); });
+        });
+        const term = $("#term");
+        if (term && live) term.scrollTop = term.scrollHeight;
+        const c = $("#cancel");
+        if (c) c.addEventListener("click", () => act(`/api/trips/${encodeURIComponent(id)}/cancel`, () => toast("Cancelling trip")));
+      },
+    };
+  }
+
+  function colorize(out) {
+    return out.split("\n").map((l) => {
+      const e = esc(l);
+      if (/^\$ /.test(l)) return `<span class="cmd">${e}</span>`;
+      if (/^(error|fatal|panic|signal:)|FAIL|exit status/i.test(l)) return `<span class="err">${e}</span>`;
+      return e;
+    }).join("\n");
   }
 
   /* ---------- tooltips ---------- */
